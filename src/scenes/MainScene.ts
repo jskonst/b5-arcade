@@ -12,6 +12,7 @@ import {
   TapState
 } from '../input/gestures';
 import { playFx } from '../fx/pixelfx';
+import { ivanovaAftBells } from '../utils/starfuryRoll';
 import { mountSkinControls } from '../utils/starfurySkin';
 import { TouchControls } from '../input/TouchControls';
 import { TurnIntents } from '../input/turnIntents';
@@ -27,6 +28,9 @@ import {
   STAR_LAYERS
 } from '../utils/textures';
 import {
+  STARFURY_DISPLAY_SCALE,
+  STARFURY_PNG_H,
+  STARFURY_PNG_W,
   STARFURY_NOSE_OFFSET,
   STARFURY_RETRO_OFFSET,
   STARFURY_TAIL_OFFSET
@@ -163,7 +167,7 @@ export class MainScene extends Phaser.Scene {
     this.invulnUntil = this.time.now + RESPAWN_INVULN;
     const nozzle = (key: string, depth: number) => this.add.image(0, 0, key)
       .setOrigin(0, 0.5).setDepth(depth).setVisible(false);
-    this.exhaust = [0, 1].map(() => nozzle(EXHAUST_KEY, 4.5));
+    this.exhaust = [0, 1, 2, 3].map(() => nozzle(EXHAUST_KEY, 4.5));
     this.retro = [0, 1].map(() => nozzle(RETRO_KEY, 4.5));
     this.engineGlow = [0, 1].map(() => nozzle(NOZZLE_COLD_KEY, 5.1).setOrigin(0.5));
     this.sideGlow = [0, 1].map(() => nozzle(NOZZLE_COLD_KEY, 5.1).setOrigin(0.5));
@@ -367,6 +371,19 @@ export class MainScene extends Phaser.Scene {
     const fore = ivanova ? IVANOVA_FORE_NOZZLE : STARFURY_RETRO_OFFSET;
     const flutter = 0.92 + 0.08 * Math.sin(time / 34);
     const angle = this.ship.angle;
+    const thrusting = thrust > 0.08;
+    const bells = ivanova ? ivanovaAftBells(this.ship.ivanovaRollPose).map(([x, y]) => [
+      (x - STARFURY_PNG_W / 2) * STARFURY_DISPLAY_SCALE,
+      (y - STARFURY_PNG_H / 2) * STARFURY_DISPLAY_SCALE
+    ]) : [[-aft, -span], [-aft, span]];
+    this.exhaust.forEach((jet, i) => {
+      const bell = bells[i];
+      jet.setVisible(thrusting && bell !== undefined);
+      if (!bell || !thrusting) return;
+      const [x, y] = bell;
+      jet.setPosition(this.ship.x + cos * x - sin * y, this.ship.y + sin * x + cos * y)
+        .setAngle(angle + 180).setScale((0.22 + thrust * 0.17) * flutter, 0.36);
+    });
     for (let i = 0; i < 2; i++) {
       const side = i === 0 ? -1 : 1;
       const x = this.ship.x - sin * span * side;
@@ -376,18 +393,16 @@ export class MainScene extends Phaser.Scene {
       const sideFire = Math.max(0, -side * strafe);
       // Pulse only the rendered jet, never the sideways acceleration.
       const pulse = sideFire * Math.max(0, Math.cos(time / 34));
-      this.exhaust[i].setPosition(x - cos * aft, y - sin * aft).setAngle(angle + 180)
-        .setVisible(active).setScale((0.20 + Math.max(0, thrust) * 0.15) * flutter, 0.28);
       this.retro[i].setPosition(x + cos * fore, y + sin * fore).setAngle(angle)
         .setVisible(reversing).setScale((0.22 + Math.max(0, -thrust) * 0.15) * flutter, 0.28);
-      const aftKey = active || reversing ? NOZZLE_KEY : NOZZLE_COLD_KEY;
+      const aftKey = reversing ? NOZZLE_KEY : NOZZLE_COLD_KEY;
       const sideKey = pulse > 0.1 ? NOZZLE_KEY : NOZZLE_COLD_KEY;
       if (this.engineGlow[i].texture.key !== aftKey) this.engineGlow[i].setTexture(aftKey);
       if (this.sideGlow[i].texture.key !== sideKey) this.sideGlow[i].setTexture(sideKey);
       // The forward bell lights on reverse; the main bell lights on forward thrust.
       const bell = reversing ? fore : -aft;
       this.engineGlow[i].setPosition(x + cos * bell, y + sin * bell).setAngle(angle)
-        .setScale(0.12, 0.20).setAlpha(active || reversing ? 1 : 0.73).setVisible(true);
+        .setScale(0.12, 0.20).setAlpha(reversing ? 1 : 0.73).setVisible(!active);
       this.sideGlow[i].setPosition(x, y).setAngle(angle + side * 90)
         .setScale(0.10, 0.15).setAlpha(0.65 + pulse * 0.35).setVisible(true);
       this.sideJet[i].setPosition(x, y).setAngle(angle + side * 90)

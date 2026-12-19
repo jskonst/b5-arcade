@@ -161,7 +161,24 @@ export function makeThrustTextures(scene: Phaser.Scene): void {
       ctx.fillRect(0, mid - 1, Math.max(2, length * 0.21), 2);
     });
   }
-  plume(EXHAUST_KEY, 26, 10);
+  canvasTexture(scene, EXHAUST_KEY, 40, 10, (ctx) => {
+    const wake = ctx.createLinearGradient(0, 5, 40, 5);
+    wake.addColorStop(0, 'rgba(230, 249, 255, 0.96)');
+    wake.addColorStop(0.18, 'rgba(172, 225, 255, 0.85)');
+    wake.addColorStop(0.55, 'rgba(91, 158, 255, 0.53)');
+    wake.addColorStop(1, 'rgba(62, 102, 236, 0)');
+    ctx.fillStyle = wake;
+    ctx.beginPath(); ctx.moveTo(0, 2);
+    ctx.quadraticCurveTo(10, 2, 40, 5);
+    ctx.quadraticCurveTo(10, 8, 0, 8);
+    ctx.closePath(); ctx.fill();
+    // Compact white root, not a halo; most of the streak is translucent blue.
+    const root = ctx.createLinearGradient(0, 5, 13, 5);
+    root.addColorStop(0, 'rgba(250, 254, 255, 1)');
+    root.addColorStop(1, 'rgba(179, 225, 255, 0)');
+    ctx.fillStyle = root;
+    ctx.beginPath(); ctx.moveTo(0, 3.2); ctx.lineTo(13, 5); ctx.lineTo(0, 6.8); ctx.fill();
+  });
   plume(RETRO_KEY, 14, 8);
   // Recessed circular bell with a ribbed rim; the top-view sprite foreshortens it.
   for (const [key, firing] of [[NOZZLE_COLD_KEY, false], [NOZZLE_KEY, true]] as const) {
