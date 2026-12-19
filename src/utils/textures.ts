@@ -27,9 +27,10 @@ export const ASTEROID_SCORE: Record<AsteroidSize, number> = {
 };
 
 export const BULLET_KEY = 'bullet';
-export const EXHAUST_KEY = 'exhaust';
+export const EXHAUST_KEYS = ['exhaust-0', 'exhaust-1', 'exhaust-2', 'exhaust-3'] as const;
 export const RETRO_KEY = 'retro';
 export const NOZZLE_KEY = 'nozzle';
+export const NOZZLE_COLD_KEY = 'nozzle-cold';
 export const STAR_LAYERS = ['stars-far', 'stars-mid', 'stars-near'] as const;
 
 export const ASTEROID_TEXTURES: Record<AsteroidSize, string[]> = {
@@ -160,14 +161,53 @@ export function makeThrustTextures(scene: Phaser.Scene): void {
       ctx.fillRect(0, mid - 1, Math.max(2, length * 0.21), 2);
     });
   }
-  plume(EXHAUST_KEY, 26, 10);
-  plume(RETRO_KEY, 14, 8);
-  canvasTexture(scene, NOZZLE_KEY, 6, 12, (ctx) => {
-    ctx.fillStyle = 'rgba(93, 180, 246, 0.46)';
-    ctx.fillRect(0, 1, 6, 10);
-    ctx.fillStyle = 'rgba(194, 238, 255, 0.86)';
-    ctx.fillRect(2, 2, 2, 8);
+  // One texel per game pixel at full thrust. All frames retain a white root.
+  const wakeFrames = [
+    ['..bb..........', 'wwiibbbccccc..', 'wiibbbcccc....', '..bb..........'],
+    ['.ibbb.........', 'wwiiibbbbcccc.', 'wiibbbbccccc..', '...bbb........'],
+    ['...bb.........', 'wwiibbbbbccccc', 'wiibbbbccc....', '..bb..........'],
+    ['.ibb..........', 'wwiibbbbcccc..', 'wiiibbbcccccc.', '...bb.........']
+  ];
+  const palette: Record<string, string> = {
+    w: '#f5fcff', i: '#aedfff', b: 'rgba(107,177,255,0.66)', c: 'rgba(71,125,240,0.34)'
+  };
+  EXHAUST_KEYS.forEach((key, index) => {
+    canvasTexture(scene, key, 14, 4, (ctx) => {
+      wakeFrames[index].forEach((row, y) => [...row].forEach((pixel, x) => {
+        if (pixel === '.') return;
+        ctx.fillStyle = palette[pixel];
+        ctx.fillRect(x, y, 1, 1);
+      }));
+    });
+    scene.textures.get(key).setFilter(Phaser.Textures.FilterMode.NEAREST);
   });
+  plume(RETRO_KEY, 14, 8);
+  // Recessed circular bell with a ribbed rim; the top-view sprite foreshortens it.
+  for (const [key, firing] of [[NOZZLE_COLD_KEY, false], [NOZZLE_KEY, true]] as const) {
+    canvasTexture(scene, key, 16, 16, (ctx) => {
+      const disc = (radius: number, fill: string | CanvasGradient) => {
+        ctx.beginPath(); ctx.arc(8, 8, radius, 0, Math.PI * 2); ctx.fillStyle = fill; ctx.fill();
+      };
+      disc(7, '#242f3d');
+      ctx.strokeStyle = '#5c6872';
+      ctx.lineWidth = 0.9;
+      for (let rib = 0; rib < 12; rib++) {
+        const angle = rib * Math.PI / 6;
+        ctx.beginPath();
+        ctx.moveTo(8 + 5.2 * Math.cos(angle), 8 + 5.2 * Math.sin(angle));
+        ctx.lineTo(8 + 6.9 * Math.cos(angle), 8 + 6.9 * Math.sin(angle));
+        ctx.stroke();
+      }
+      disc(5.1, '#101925');
+      if (firing) {
+        const core = ctx.createRadialGradient(8, 8, 0, 8, 8, 4.5);
+        core.addColorStop(0, '#f2fcff');
+        core.addColorStop(0.5, '#bde7ff');
+        core.addColorStop(1, '#315a7e');
+        disc(4.5, core);
+      }
+    });
+  }
 }
 
 /** Blue plasma bolt, drawn pointing +X (rotate with the ship). 16×8, body circle stays 3 px centred. */

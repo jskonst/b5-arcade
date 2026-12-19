@@ -13,6 +13,27 @@ export function ivanovaRollFrame(angle: number): number {
   return (turn % IVANOVA_ROLL_FRAMES + IVANOVA_ROLL_FRAMES) % IVANOVA_ROLL_FRAMES;
 }
 
+// Aft bell mouths measured in the existing atlas, in sprite pixels (+X nose).
+// Omit the far bell where the two banks overlap or the body occludes it.
+const AFT_BELLS: ReadonlyArray<ReadonlyArray<readonly [number, number]>> = [
+  [[31, 33], [31, 221]],
+  [[46, 31], [30, 55], [47, 219]],
+  [[44, 32], [31, 79], [54, 220]],
+  [[41, 38], [22, 99], [60, 211]],
+  [[35, 62], [32, 132], [68, 194]],
+  [[30, 88], [74, 84], [30, 163], [73, 164]],
+  [[68, 54], [28, 106], [35, 193]],
+  [[63, 39], [27, 149], [41, 212]],
+  [[55, 33], [31, 173], [44, 216]],
+  [[44, 30], [31, 199], [45, 217]],
+  [[31, 31], [31, 220]]
+];
+
+export function ivanovaAftBells(frame: number): ReadonlyArray<readonly [number, number]> {
+  return frame <= 10 ? AFT_BELLS[frame] : AFT_BELLS[IVANOVA_ROLL_FRAMES - frame]
+    .map(([x, y]) => [x, STARFURY_PNG_H - y] as const);
+}
+
 /** Color the entire sheet once on skin change, never during animation. */
 export function paintIvanovaRoll(textures: Phaser.Textures.TextureManager, skin: HullSkin): string | null {
   const sheet = textures.get(IVANOVA_ROLL_KEY);

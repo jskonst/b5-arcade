@@ -49,6 +49,8 @@ export class Starfury extends Phaser.Physics.Arcade.Sprite {
   }
 
   /** Current roll angle in radians (0 = level). */
+  get ivanovaRollPose(): number { return this.rollTexture ? ivanovaRollFrame(this.roll) : 0; }
+
   get rollAngle(): number {
     return this.roll;
   }
@@ -63,7 +65,7 @@ export class Starfury extends Phaser.Physics.Arcade.Sprite {
   /** Animate genuine bank angles, or squash the classic sprite if the sheet is unavailable. */
   private applyRoll(roll: number): void {
     this.roll = roll;
-    const frame = this.rollTexture ? ivanovaRollFrame(roll) : 0;
+    const frame = this.ivanovaRollPose;
     if (frame && this.rollTexture) {
       this.setScale(STARFURY_DISPLAY_SCALE);
       if (this.texture.key !== this.rollTexture || Number(this.frame.name) !== frame) {
