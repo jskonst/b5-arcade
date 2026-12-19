@@ -25,6 +25,7 @@ import {
   NOZZLE_COLD_KEY,
   NOZZLE_KEY,
   RETRO_KEY,
+  STRAFE_JET_KEY,
   STAR_LAYERS
 } from '../utils/textures';
 import {
@@ -40,6 +41,7 @@ const SHIP_TURN = 280;
 const SHIP_THRUST = 340;
 const STRAFE_THRUST = 120;
 const STRAFE_SPEED_LIMIT = 85;
+const STRAFE_PUFF_INTERVAL = 190;
 const MOUSE_DOUBLE_CLICK_MS = 360;
 /** Ivanova texture opens at x=31 (aft) / x=121 (fore), measured relative to sprite centre x=73. */
 const IVANOVA_AFT_NOZZLE = 7.1;
@@ -113,6 +115,7 @@ export class MainScene extends Phaser.Scene {
   private engineGlow: Phaser.GameObjects.Image[] = [];
   private sideGlow: Phaser.GameObjects.Image[] = [];
   private sideJet: Phaser.GameObjects.Image[] = [];
+  private sideJetSince: (number | null)[] = [null, null];
   private keys!: Keys;
   private touch!: TouchControls;
   private score = 0;
@@ -171,7 +174,8 @@ export class MainScene extends Phaser.Scene {
     this.retro = [0, 1].map(() => nozzle(RETRO_KEY, 4.5));
     this.engineGlow = [0, 1].map(() => nozzle(NOZZLE_COLD_KEY, 5.1).setOrigin(0.5));
     this.sideGlow = [0, 1].map(() => nozzle(NOZZLE_COLD_KEY, 5.1).setOrigin(0.5));
-    this.sideJet = [0, 1].map(() => nozzle(RETRO_KEY, 4.5));
+    this.sideJet = [0, 1].map(() => nozzle(STRAFE_JET_KEY, 4.5));
+    this.sideJetSince = [null, null];
 
     const style: Phaser.Types.GameObjects.Text.TextStyle = {
       fontFamily: '"Courier New", monospace',
@@ -393,8 +397,13 @@ export class MainScene extends Phaser.Scene {
       const active = thrust > 0.08;
       const reversing = thrust < -0.08;
       const sideFire = Math.max(0, -side * strafe);
-      // Pulse only the rendered jet, never the sideways acceleration.
-      const pulse = sideFire * Math.max(0, Math.cos(time / 34));
+      // Start with a visible puff on input instead of waiting for a global sine wave.
+      if (sideFire <= 0.06) this.sideJetSince[i] = null;
+      else this.sideJetSince[i] ??= time;
+      const elapsed = this.sideJetSince[i] === null ? -1 : time - this.sideJetSince[i]!;
+      const phase = elapsed < 0 ? 190 : elapsed % STRAFE_PUFF_INTERVAL;
+      const fade = phase < 45 ? 1 : phase < 95 ? 0.65 : phase < 125 ? 0.32 : 0;
+      const pulse = fade * sideFire * (elapsed < STRAFE_PUFF_INTERVAL ? 1 : 0.8);
       this.retro[i].setPosition(x + cos * fore, y + sin * fore).setAngle(angle)
         .setVisible(reversing).setScale((0.22 + Math.max(0, -thrust) * 0.15) * flutter, 0.28);
       const aftKey = reversing ? NOZZLE_KEY : NOZZLE_COLD_KEY;
@@ -409,7 +418,7 @@ export class MainScene extends Phaser.Scene {
         .setScale(0.10, 0.15).setAlpha(0.65 + pulse * 0.35).setVisible(true);
       this.sideJet[i].setPosition(x, y).setAngle(angle + side * 90)
         .setVisible(pulse > 0.1).setAlpha(pulse)
-        .setScale((0.11 + pulse * 0.19) * flutter, 0.22);
+        .setScale(phase < 45 ? 0.80 : 0.64, 0.85);
     }
   }
 
