@@ -3,7 +3,6 @@ import { Bullet } from '../entities/Bullet';
 import { Asteroid } from '../entities/Asteroid';
 import { ROLL_COOLDOWN_MS, Starfury } from '../entities/Starfury';
 import {
-  DOUBLE_TAP_MS,
   freshTap,
   pollDoubleTap,
   SIDE_TAP_MS,
@@ -15,12 +14,14 @@ import {
 import { playFx } from '../fx/pixelfx';
 import { mountSkinControls } from '../utils/starfurySkin';
 import { TouchControls } from '../input/TouchControls';
+import { TurnIntents } from '../input/turnIntents';
 import {
   ASTEROID_RADIUS,
   AsteroidSize,
   EXHAUST_KEY,
   GAME_HEIGHT,
   GAME_WIDTH,
+  NOZZLE_KEY,
   RETRO_KEY,
   STAR_LAYERS
 } from '../utils/textures';
@@ -32,12 +33,16 @@ import {
 
 const SHIP_TURN = 280;
 const SHIP_THRUST = 340;
+const STRAFE_THRUST = 120;
+const STRAFE_SPEED_LIMIT = 85;
+const MOUSE_DOUBLE_CLICK_MS = 360;
+/** Ivanova texture opens at x=31 (aft) / x=121 (fore), measured relative to sprite centre x=73. */
+const IVANOVA_AFT_NOZZLE = 7.1;
+const IVANOVA_FORE_NOZZLE = 8.2;
 const BULLET_SPEED = 620;
 const FIRE_INTERVAL = 250;
 /** Two guns under the cowling: lateral offset of each muzzle from the centreline (px, display). */
 const GUN_LATERAL = 6;
-/** Engine glow tint (blue-white core on top of the orange flame). */
-const ENGINE_GLOW_TINT = 0x9fd4ff;
 const RESPAWN_INVULN = 2000;
 const START_LIVES = 3;
 const SHIP_WRAP_MARGIN = 64;
@@ -59,6 +64,8 @@ interface Keys {
   d: Phaser.Input.Keyboard.Key;
   q: Phaser.Input.Keyboard.Key;
   e: Phaser.Input.Keyboard.Key;
+  z: Phaser.Input.Keyboard.Key;
+  c: Phaser.Input.Keyboard.Key;
   shift: Phaser.Input.Keyboard.Key;
   space: Phaser.Input.Keyboard.Key;
   enter: Phaser.Input.Keyboard.Key;
@@ -99,7 +106,8 @@ export class MainScene extends Phaser.Scene {
   private exhaust: Phaser.GameObjects.Image[] = [];
   private retro: Phaser.GameObjects.Image[] = [];
   private engineGlow: Phaser.GameObjects.Image[] = [];
-  private shield!: Phaser.GameObjects.Sprite;
+  private sideGlow: Phaser.GameObjects.Image[] = [];
+  private sideJet: Phaser.GameObjects.Image[] = [];
   private keys!: Keys;
   private touch!: TouchControls;
   private score = 0;
@@ -112,7 +120,11 @@ export class MainScene extends Phaser.Scene {
   private restarting = false;
   private readonly swipe: TapState = freshTap();
   private readonly sideTap: TapState = freshTap();
-  private readonly keyTap: TapState = freshTap();
+  private readonly turnIntents = new TurnIntents();
+  private bufferedRoll: -1 | 0 | 1 = 0;
+  private bufferedNudge = 0;
+  private readonly mouseTap: TapState = freshTap();
+  private lastMouseClick: {x: number; y: number} | null = null;
   private readonly gestureStart = new Map<number, { x: number; y: number; t: number }>();
 
   constructor() {
@@ -134,8 +146,12 @@ export class MainScene extends Phaser.Scene {
     this.swipe.at = -1e9;
     this.sideTap.dir = 0;
     this.sideTap.at = -1e9;
-    this.keyTap.dir = 0;
-    this.keyTap.at = -1e9;
+    this.turnIntents.reset();
+    this.bufferedRoll = 0;
+    this.bufferedNudge = 0;
+    this.mouseTap.dir = 0;
+    this.mouseTap.at = -1e9;
+    this.lastMouseClick = null;
 
     this.add.image(GAME_WIDTH / 2, GAME_HEIGHT / 2, STAR_LAYERS[0]).setDepth(0);
     this.add.image(GAME_WIDTH / 2, GAME_HEIGHT / 2, STAR_LAYERS[1]).setDepth(1);
@@ -144,14 +160,13 @@ export class MainScene extends Phaser.Scene {
     this.ship = new Starfury(this, GAME_WIDTH / 2, GAME_HEIGHT / 2);
     const unmountSkin = mountSkinControls(skin => this.ship.setHullSkin(skin));
     this.invulnUntil = this.time.now + RESPAWN_INVULN;
-    // one exhaust + one retro flame per engine pod
-    this.exhaust = [0, 1].map(() => this.add.image(0, 0, EXHAUST_KEY).setOrigin(1, 0.5).setDepth(4.5).setVisible(false));
-    this.retro = [0, 1].map(() => this.add.image(0, 0, RETRO_KEY).setOrigin(0, 0.5).setDepth(4.5).setVisible(false));
-    // hot blue-white core over each main nozzle (idle glow + boost)
-    this.engineGlow = [0, 1].map(() =>
-      this.add.image(0, 0, EXHAUST_KEY).setOrigin(1, 0.5).setDepth(4.6).setTint(ENGINE_GLOW_TINT).setBlendMode(Phaser.BlendModes.ADD).setVisible(false)
-    );
-    this.shield = playFx(this, 'shield', this.ship.x, this.ship.y, 1.6, 0, 5.5).setVisible(false).setAlpha(0.85);
+    const nozzle = (key: string, depth: number) => this.add.image(0, 0, key)
+      .setOrigin(0, 0.5).setDepth(depth).setVisible(false);
+    this.exhaust = [0, 1].map(() => nozzle(EXHAUST_KEY, 4.5));
+    this.retro = [0, 1].map(() => nozzle(RETRO_KEY, 4.5));
+    this.engineGlow = [0, 1].map(() => nozzle(NOZZLE_KEY, 5.1).setOrigin(0.5));
+    this.sideGlow = [0, 1].map(() => nozzle(NOZZLE_KEY, 5.1).setOrigin(0.5));
+    this.sideJet = [0, 1].map(() => nozzle(RETRO_KEY, 4.5));
 
     const style: Phaser.Types.GameObjects.Text.TextStyle = {
       fontFamily: '"Courier New", monospace',
@@ -170,8 +185,8 @@ export class MainScene extends Phaser.Scene {
       }
     });
     const hint = this.touch.visible
-      ? 'STICK MOVES  ·  DOUBLE-FLICK OR ⟲⟳ ROLLS  ·  DOWN REVERSES  ·  FIRE SHOOTS'
-      : 'ARROWS/WASD MOVE  ·  S/DOWN REVERSE  ·  Q/E OR DOUBLE-TAP TURN ROLLS  ·  SPACE FIRES';
+      ? 'STICK TURNS  ·  ↞↠ STRAFE  ·  ⟲⟳ ROLLS  ·  FIRE SHOOTS'
+      : 'WASD / ARROWS MOVE  ·  Z/C STRAFE  ·  Q/E OR DOUBLE-CLICK ROLLS  ·  SPACE FIRES';
     const hintText = this.add
       .text(16, 74, hint, {
         fontFamily: '"Courier New", monospace',
@@ -194,7 +209,9 @@ export class MainScene extends Phaser.Scene {
       Phaser.Input.Keyboard.KeyCodes.S,
       Phaser.Input.Keyboard.KeyCodes.D,
       Phaser.Input.Keyboard.KeyCodes.Q,
-      Phaser.Input.Keyboard.KeyCodes.E
+      Phaser.Input.Keyboard.KeyCodes.E,
+      Phaser.Input.Keyboard.KeyCodes.Z,
+      Phaser.Input.Keyboard.KeyCodes.C
     ]);
     this.keys = {
       left: kb.addKey(Phaser.Input.Keyboard.KeyCodes.LEFT),
@@ -207,10 +224,22 @@ export class MainScene extends Phaser.Scene {
       d: kb.addKey(Phaser.Input.Keyboard.KeyCodes.D),
       q: kb.addKey(Phaser.Input.Keyboard.KeyCodes.Q),
       e: kb.addKey(Phaser.Input.Keyboard.KeyCodes.E),
+      z: kb.addKey(Phaser.Input.Keyboard.KeyCodes.Z),
+      c: kb.addKey(Phaser.Input.Keyboard.KeyCodes.C),
       shift: kb.addKey(Phaser.Input.Keyboard.KeyCodes.SHIFT),
       space: kb.addKey(Phaser.Input.Keyboard.KeyCodes.SPACE),
       enter: kb.addKey(Phaser.Input.Keyboard.KeyCodes.ENTER)
     };
+
+    const steeringKeys = [this.keys.a, this.keys.d, this.keys.left, this.keys.right];
+    // Capture taps even if a press and a release both land between rendered frames.
+    const queueTurn = () => {
+      if (this.gameOver || this.ship.isRolling || this.keys.shift.isDown) return;
+      const action = this.turnIntents.step(this.keyboardTurn(), performance.now());
+      if (action.roll !== 0) this.bufferedRoll = action.roll;
+      this.bufferedNudge += action.nudge;
+    };
+    for (const key of steeringKeys) key.on('down', queueTurn).on('up', queueTurn);
 
     this.input.on('pointerdown', this.onPointerDown, this);
     this.input.on('pointerup', this.onPointerUp, this);
@@ -243,6 +272,7 @@ export class MainScene extends Phaser.Scene {
     window.__B5__ = { getState: readState, scene: this as unknown as Phaser.Scene };
 
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      for (const key of steeringKeys) key.off('down', queueTurn).off('up', queueTurn);
       this.input.off('pointerdown', this.onPointerDown, this);
       this.input.off('pointerup', this.onPointerUp, this);
       this.touch.destroy();
@@ -268,11 +298,12 @@ export class MainScene extends Phaser.Scene {
       this.wrapAround(a, ASTEROID_RADIUS[a.size]);
     });
 
-    this.shield.setVisible(this.ship.active && this.ship.isRolling).setPosition(this.ship.x, this.ship.y);
     if (this.gameOver) {
       this.exhaust.forEach((e) => e.setVisible(false));
       this.retro.forEach((r) => r.setVisible(false));
       this.engineGlow.forEach((g) => g.setVisible(false));
+      this.sideGlow.forEach((g) => g.setVisible(false));
+      this.sideJet.forEach((g) => g.setVisible(false));
       if (Phaser.Input.Keyboard.JustDown(this.keys.enter)) {
         this.restart();
       }
@@ -286,56 +317,34 @@ export class MainScene extends Phaser.Scene {
     }
 
     const touch = this.touch.getState();
-    const keyTurn =
-      (this.keys.left.isDown || this.keys.a.isDown ? -1 : 0) +
-      (this.keys.right.isDown || this.keys.d.isDown ? 1 : 0);
     const keyThrust =
       (this.keys.up.isDown || this.keys.w.isDown ? 1 : 0) +
       (this.keys.down.isDown || this.keys.s.isDown ? -1 : 0);
-    const turn = Phaser.Math.Clamp(keyTurn + touch.turn, -1, 1);
     const thrust = Phaser.Math.Clamp(keyThrust + touch.thrust, -1, 1);
+    const strafe = Phaser.Math.Clamp(Number(this.keys.c.isDown) - Number(this.keys.z.isDown) + touch.strafe, -1, 1);
 
-    this.ship.angle += turn * SHIP_TURN * dt;
+    // Keep heading and momentum under pilot control. The roll only changes the render.
+    if (this.ship.isRolling) this.turnIntents.suppress();
+    const action = this.turnIntents.step(this.keyboardTurn(), performance.now());
+    const roll = this.bufferedRoll || action.roll;
+    const nudge = this.bufferedNudge + action.nudge;
+    this.bufferedRoll = 0;
+    this.bufferedNudge = 0;
+    if (roll !== 0) this.requestRoll(time, roll);
     this.ship.updateRoll(time);
-
+    if (!this.ship.isRolling && roll === 0) {
+      this.ship.angle += nudge + Phaser.Math.Clamp(action.turn + touch.turn, -1, 1) * SHIP_TURN * dt;
+    }
     const rad = Phaser.Math.DegToRad(this.ship.angle);
     const cos = Math.cos(rad);
     const sin = Math.sin(rad);
-    if (thrust !== 0) {
-      this.ship.setAcceleration(cos * SHIP_THRUST * thrust, sin * SHIP_THRUST * thrust);
-    } else {
-      this.ship.setAcceleration(0, 0);
-    }
-
-    const span = this.ship.enginePodSpan;
-    const pods = [-1, 1].map((s) => ({ x: -sin * span * s, y: cos * span * s }));
-    this.exhaust.forEach((e) => e.setVisible(thrust > 0.08));
-    this.retro.forEach((r) => r.setVisible(thrust < -0.08));
-    if (thrust > 0.08) {
-      const flicker = 0.75 + Math.random() * 0.35;
-      this.exhaust.forEach((e, i) => {
-        e.setPosition(this.ship.x + pods[i].x - cos * STARFURY_TAIL_OFFSET, this.ship.y + pods[i].y - sin * STARFURY_TAIL_OFFSET);
-        e.angle = this.ship.angle;
-        e.setScale((0.5 + thrust * 0.4) * flicker, 0.6 + thrust * 0.2);
-      });
-    }
-    const glowFlicker = 0.85 + Math.random() * 0.25;
-    const boost = Math.max(0, thrust);
-    this.engineGlow.forEach((g, i) => {
-      g.setVisible(true);
-      g.setPosition(this.ship.x + pods[i].x - cos * STARFURY_TAIL_OFFSET, this.ship.y + pods[i].y - sin * STARFURY_TAIL_OFFSET);
-      g.angle = this.ship.angle;
-      g.setScale((0.18 + boost * 0.3) * glowFlicker, 0.3 + boost * 0.1);
-      g.setAlpha(0.55 + boost * 0.45);
-    });
-    if (thrust < -0.08) {
-      const flicker = 0.8 + Math.random() * 0.3;
-      this.retro.forEach((r, i) => {
-        r.setPosition(this.ship.x + pods[i].x + cos * STARFURY_RETRO_OFFSET, this.ship.y + pods[i].y + sin * STARFURY_RETRO_OFFSET);
-        r.angle = this.ship.angle;
-        r.setScale((0.55 - thrust * 0.3) * flicker, 0.7);
-      });
-    }
+    const body = this.ship.body as Phaser.Physics.Arcade.Body;
+    const lateralSpeed = -sin * body.velocity.x + cos * body.velocity.y;
+    const sideCapacity = Phaser.Math.Clamp((STRAFE_SPEED_LIMIT - lateralSpeed * strafe) / (STRAFE_SPEED_LIMIT * 0.35), 0, 1);
+    const sideAcceleration = STRAFE_THRUST * strafe * sideCapacity;
+    this.ship.setAcceleration(cos * SHIP_THRUST * thrust - sin * sideAcceleration,
+      sin * SHIP_THRUST * thrust + cos * sideAcceleration);
+    this.drawNozzles(cos, sin, thrust, sideAcceleration / STRAFE_THRUST, time);
 
     if ((this.keys.space.isDown || touch.fire) && time - this.lastShot >= FIRE_INTERVAL) {
       this.shoot(time);
@@ -350,35 +359,59 @@ export class MainScene extends Phaser.Scene {
     }
   }
 
+  private drawNozzles(cos: number, sin: number, thrust: number, strafe: number, time: number): void {
+    const span = this.ship.enginePodSpan;
+    const ivanova = this.ship.usesIvanovaSprite;
+    const aft = ivanova ? IVANOVA_AFT_NOZZLE : STARFURY_TAIL_OFFSET;
+    const fore = ivanova ? IVANOVA_FORE_NOZZLE : STARFURY_RETRO_OFFSET;
+    const flutter = 0.92 + 0.08 * Math.sin(time / 34);
+    const angle = this.ship.angle;
+    for (let i = 0; i < 2; i++) {
+      const side = i === 0 ? -1 : 1;
+      const x = this.ship.x - sin * span * side;
+      const y = this.ship.y + cos * span * side;
+      const active = thrust > 0.08;
+      const reversing = thrust < -0.08;
+      const sideFire = Math.max(0, -side * strafe);
+      this.exhaust[i].setPosition(x - cos * aft, y - sin * aft).setAngle(angle + 180)
+        .setVisible(active).setScale((0.23 + Math.max(0, thrust) * 0.15) * flutter, 0.37);
+      this.retro[i].setPosition(x + cos * fore, y + sin * fore).setAngle(angle)
+        .setVisible(reversing).setScale((0.22 + Math.max(0, -thrust) * 0.15) * flutter, 0.34);
+      this.engineGlow[i].setPosition(x - cos * aft, y - sin * aft).setAngle(angle)
+        .setScale(0.21, 0.19).setAlpha(active ? 0.93 : 0.34).setVisible(true);
+      this.sideGlow[i].setPosition(x, y).setAngle(angle + side * 90)
+        .setScale(0.18, 0.16).setAlpha(0.28 + sideFire * 0.6).setVisible(true);
+      this.sideJet[i].setPosition(x, y).setAngle(angle + side * 90)
+        .setVisible(sideFire > 0.11).setScale((0.20 + sideFire * 0.12) * flutter, 0.29);
+    }
+  }
+
+  private keyboardTurn(): -1 | 0 | 1 {
+    const left = this.keys.left.isDown || this.keys.a.isDown;
+    const right = this.keys.right.isDown || this.keys.d.isDown;
+    return left === right ? 0 : left ? -1 : 1;
+  }
+
   private pollKeyboardRoll(time: number): void {
     const q = Phaser.Input.Keyboard.JustDown(this.keys.q);
     const e = Phaser.Input.Keyboard.JustDown(this.keys.e);
-    const left = Phaser.Input.Keyboard.JustDown(this.keys.left) || Phaser.Input.Keyboard.JustDown(this.keys.a);
-    const right = Phaser.Input.Keyboard.JustDown(this.keys.right) || Phaser.Input.Keyboard.JustDown(this.keys.d);
+    const a = Phaser.Input.Keyboard.JustDown(this.keys.a);
+    const d = Phaser.Input.Keyboard.JustDown(this.keys.d);
+    const left = Phaser.Input.Keyboard.JustDown(this.keys.left) || a;
+    const right = Phaser.Input.Keyboard.JustDown(this.keys.right) || d;
     const shifted = this.keys.shift.isDown;
 
-    if (q || (shifted && left && !right)) {
-      this.requestRoll(time, -1);
-      return;
-    }
-    if (e || (shifted && right && !left)) {
-      this.requestRoll(time, 1);
-      return;
-    }
-    if (left === right) {
-      return;
-    }
-    const dir: -1 | 1 = left ? -1 : 1;
-    const rolled = pollDoubleTap(this.keyTap, dir, time, DOUBLE_TAP_MS);
-    if (rolled !== 0) {
-      this.requestRoll(time, rolled);
-    }
+    if (q || shifted && left && !right) this.requestRoll(time, -1);
+    else if (e || shifted && right && !left) this.requestRoll(time, 1);
   }
 
   private requestRoll(time: number, dir: -1 | 1): void {
     if (this.gameOver || !this.ship.active || this.ship.isRolling || time < this.rollReadyAt) {
       return;
     }
+    this.turnIntents.suppress();
+    this.bufferedRoll = 0;
+    this.bufferedNudge = 0;
     this.ship.startRoll(time, dir);
     this.rollReadyAt = time + ROLL_COOLDOWN_MS;
   }
@@ -400,6 +433,20 @@ export class MainScene extends Phaser.Scene {
     const dx = p.x - start.x;
     const dy = p.y - start.y;
     const dt = this.time.now - start.t;
+    if (!p.wasTouch) {
+      if (p.button !== 0 || p.event?.target !== this.game.canvas || dt > 240 || Math.hypot(dx, dy) > 10) {
+        this.mouseTap.dir = 0;
+        this.lastMouseClick = null;
+        return;
+      }
+      const mouse = this.lastMouseClick;
+      if (mouse && Math.hypot(p.x - mouse.x, p.y - mouse.y) > 24) this.mouseTap.dir = 0;
+      this.lastMouseClick = {x: p.x, y: p.y};
+      const direction = p.x < this.ship.x ? -1 : 1;
+      const rolled = pollDoubleTap(this.mouseTap, direction, this.time.now, MOUSE_DOUBLE_CLICK_MS);
+      if (rolled !== 0) this.requestRoll(this.time.now, rolled);
+      return;
+    }
     if (dt <= SWIPE_MAX_MS && Math.abs(dx) >= SWIPE_MIN_PX && Math.abs(dx) > Math.abs(dy) * 1.35) {
       const dir: -1 | 1 = dx > 0 ? 1 : -1;
       const rolled = pollDoubleTap(this.swipe, dir, this.time.now, SWIPE_PAIR_MS);

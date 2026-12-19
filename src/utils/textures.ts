@@ -29,6 +29,7 @@ export const ASTEROID_SCORE: Record<AsteroidSize, number> = {
 export const BULLET_KEY = 'bullet';
 export const EXHAUST_KEY = 'exhaust';
 export const RETRO_KEY = 'retro';
+export const NOZZLE_KEY = 'nozzle';
 export const STAR_LAYERS = ['stars-far', 'stars-mid', 'stars-near'] as const;
 
 export const ASTEROID_TEXTURES: Record<AsteroidSize, string[]> = {
@@ -138,34 +139,34 @@ export function makeStarfuryTexture(scene: Phaser.Scene): void {
 }
 
 export function makeThrustTextures(scene: Phaser.Scene): void {
-  canvasTexture(scene, EXHAUST_KEY, 56, 28, (ctx) => {
-    const g = ctx.createLinearGradient(56, 14, 0, 14);
-    g.addColorStop(0, 'rgba(255, 252, 235, 0.95)');
-    g.addColorStop(0.28, 'rgba(255, 168, 54, 0.9)');
-    g.addColorStop(1, 'rgba(255, 70, 0, 0)');
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.moveTo(56, 9);
-    ctx.lineTo(56, 19);
-    ctx.lineTo(0, 26);
-    ctx.lineTo(0, 2);
-    ctx.closePath();
-    ctx.fill();
-  });
+  // The root is at x=0. A small white-blue core tapers into a translucent wake.
+  function plume(key: string, length: number, height: number): void {
+    canvasTexture(scene, key, length, height, (ctx) => {
+      const mid = height / 2;
+      const paint = ctx.createLinearGradient(0, mid, length, mid);
+      paint.addColorStop(0, 'rgba(230, 249, 255, 0.96)');
+      paint.addColorStop(0.26, 'rgba(162, 222, 255, 0.88)');
+      paint.addColorStop(0.66, 'rgba(86, 164, 255, 0.53)');
+      paint.addColorStop(1, 'rgba(47, 108, 255, 0)');
+      ctx.fillStyle = paint;
+      ctx.beginPath();
+      ctx.moveTo(0, mid - height * 0.27);
+      ctx.quadraticCurveTo(length * 0.45, mid - height * 0.42, length, mid);
+      ctx.quadraticCurveTo(length * 0.45, mid + height * 0.42, 0, mid + height * 0.27);
+      ctx.closePath();
+      ctx.fill();
 
-  canvasTexture(scene, RETRO_KEY, 40, 22, (ctx) => {
-    const g = ctx.createLinearGradient(0, 11, 40, 11);
-    g.addColorStop(0, 'rgba(232, 248, 255, 0.95)');
-    g.addColorStop(0.35, 'rgba(120, 196, 255, 0.85)');
-    g.addColorStop(1, 'rgba(60, 130, 255, 0)');
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.moveTo(0, 6);
-    ctx.lineTo(0, 16);
-    ctx.lineTo(40, 20);
-    ctx.lineTo(40, 2);
-    ctx.closePath();
-    ctx.fill();
+      ctx.fillStyle = 'rgba(241, 252, 255, 0.82)';
+      ctx.fillRect(0, mid - 1, Math.max(2, length * 0.21), 2);
+    });
+  }
+  plume(EXHAUST_KEY, 26, 10);
+  plume(RETRO_KEY, 14, 8);
+  canvasTexture(scene, NOZZLE_KEY, 6, 12, (ctx) => {
+    ctx.fillStyle = 'rgba(93, 180, 246, 0.46)';
+    ctx.fillRect(0, 1, 6, 10);
+    ctx.fillStyle = 'rgba(194, 238, 255, 0.86)';
+    ctx.fillRect(2, 2, 2, 8);
   });
 }
 
