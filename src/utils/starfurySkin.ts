@@ -14,12 +14,43 @@ const COLOR = /^#[0-9a-f]{6}$/i;
 // Fold y for the wing pair while leaving the four outboard engine housings untouched.
 const WING: Point[] = [[69,48],[99,48],[116,72],[133,97],[114,105],[89,91],[74,71]];
 const TRIM: Point[] = [[81,61],[105,59],[111,68],[85,70]];
-// The top drawing shows a small single windshield AHEAD of the emblem.
-// The large faceted glazing in the front/side drawings is not visible from above.
-const FRAME: Point[] = [[134,120],[141.4,121],[145,123.4],[145,130.3],
-  [141.4,132.8],[134,134]];
-const FORWARD_GLASS: Point[] = [[136,122.4],[141.5,123.2],[143.2,124.6],
-  [143.2,129.2],[141.4,130.5],[136,131.4]];
+// The stock PNG ends at a straight cut through the forward deck. Rebuild the
+// missing nose from the top view; keep the four large window facets for other views.
+const RESTORED_WIDTH = 170;
+
+function drawNose(ctx: CanvasRenderingContext2D): void {
+  function shape(points: Point[], fill: string | CanvasGradient, edge?: string, width = 1): void {
+    ctx.beginPath();
+    points.forEach(([x,y],i) => i ? ctx.lineTo(x,y) : ctx.moveTo(x,y));
+    ctx.closePath();
+    ctx.fillStyle=fill;
+    ctx.fill();
+    if (edge) {
+      ctx.lineWidth=width;
+      ctx.lineJoin='round';
+      ctx.strokeStyle=edge;
+      ctx.stroke();
+    }
+  }
+
+  const deck=ctx.createLinearGradient(0,97,0,149);
+  deck.addColorStop(0,'#766e66');
+  deck.addColorStop(.24,'#aaa9a4');
+  deck.addColorStop(.52,'#c7c9c3');
+  deck.addColorStop(.76,'#a8a6a2');
+  deck.addColorStop(1,'#716960');
+  shape([[142,96],[146,98],[153,104],[159,110],[159,136],[153,142],[146,148],[142,149]],deck);
+  shape([[143,105],[151,108],[150,111],[144,111]],'#787b7c');
+  shape([[143,141],[151,138],[150,135],[144,135]],'#787b7c');
+  // Narrow dark posts flank the windscreen, as on the overhead silhouette.
+  shape([[149,108],[167,108],[169,110],[168,113],[148,113]],'#464b53','#313741');
+  shape([[149,138],[167,138],[169,136],[168,133],[148,133]],'#464b53','#313741');
+  shape([[146,113],[153,113],[164,114],[168,118],[168,128],[164,132],
+    [153,133],[146,133]],'#cbd0d0','#535961',1.25);
+  shape([[152,115],[163,117],[165,119],[165,127],[163,129],[152,131]],'#253746');
+  shape([[153,116],[162,118],[164,119.5],[153,119]],'#7798aa');
+  shape([[153,128],[162,126.5],[164,127],[162,128.5],[153,130]],'#405866');
+}
 
 function inside(x: number, y: number, points: Point[]): boolean {
   let yes = false;
@@ -56,15 +87,7 @@ export function applyHullSkin(data: ImageData, skin: HullSkin): void {
     const warmBadge = x>=102 && y>=95 && y<=157 &&
       pixels[at]>100 && pixels[at]>pixels[at+1]*1.1 && pixels[at]>pixels[at+2]*1.3;
     if (warmBadge) continue;
-    if (inside(px,py,FRAME)) {
-      // Dark neutral glass sits in a clear, light metal rim. The badge is untouched.
-      if (inside(px,py,FORWARD_GLASS)) {
-        const reflection = py < 125.8 ? 12 : 0;
-        paint=[31+26*light+reflection,39+30*light+reflection,49+33*light+reflection];
-      } else {
-        paint=[133+62*light,139+63*light,147+64*light];
-      }
-    } else if (inside(px,sy,TRIM)) {
+    if (inside(px,sy,TRIM)) {
       if (trim) paint=tinted(trim,light);
     } else if (panels && inside(px,sy,WING)) {
       paint=tinted(panels,light);
@@ -80,12 +103,29 @@ export function paintStarfury(textures: Phaser.Textures.TextureManager, skin: Hu
   const existing=textures.exists(TEXTURE) ? textures.get(TEXTURE) as Phaser.Textures.CanvasTexture : null;
   const texture=existing ?? textures.createCanvas(TEXTURE,STARFURY_PNG_W,STARFURY_PNG_H);
   if (!texture) return STARFURY_PNG_KEY;
+  // Paint skins on the original registration first, then composite the same
+  // nose for every skin. Keep the texture/hitbox dimensions and wingspan unchanged.
+  const restored=document.createElement('canvas');
+  restored.width=RESTORED_WIDTH;
+  restored.height=STARFURY_PNG_H;
+  const composite=restored.getContext('2d',{willReadFrequently:true});
+  if (!composite) return STARFURY_PNG_KEY;
+  composite.drawImage(source,0,0);
+  const image=composite.getImageData(0,0,STARFURY_PNG_W,STARFURY_PNG_H);
+  applyHullSkin(image,skin);
+  composite.putImageData(image,0,0);
+  const nose=document.createElement('canvas');
+  nose.width=restored.width;
+  nose.height=restored.height;
+  const noseCtx=nose.getContext('2d');
+  if (noseCtx) {
+    drawNose(noseCtx);
+    composite.globalCompositeOperation='destination-over';
+    composite.drawImage(nose,0,0);
+  }
   const ctx=texture.getContext();
   ctx.clearRect(0,0,STARFURY_PNG_W,STARFURY_PNG_H);
-  ctx.drawImage(source,0,0);
-  const image=ctx.getImageData(0,0,STARFURY_PNG_W,STARFURY_PNG_H);
-  applyHullSkin(image,skin);
-  ctx.putImageData(image,0,0);
+  ctx.drawImage(restored,0,0,STARFURY_PNG_W,STARFURY_PNG_H);
   texture.refresh();
   return TEXTURE;
 }
