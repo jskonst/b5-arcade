@@ -68,3 +68,13 @@ npm run dev
 - попадание пули — `hit-spark`, вспышка выстрела — `muzzle-smg`;
 - гибель корабля — `implosion`;
 - неуязвимость во время бочки — щит `divine-shield` в синей палитре.
+
+
+### Starfury artwork
+
+The default sprite is an adapted render of [Ivanova’s Fury](https://blendswap.com/blend/12366)
+by **ChrisKuhn**, licensed [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+Changes: isolated the ship from the display scene, re-lit and rendered it from a
+near-overhead orthographic angle, fitted it to the game sprite, and added paint
+regions for wing customization. The source Blender file is not bundled.
+Use `?ship=classic` to compare with the previous sprite.
