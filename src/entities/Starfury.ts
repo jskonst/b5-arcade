@@ -23,6 +23,7 @@ export class Starfury extends Phaser.Physics.Arcade.Sprite {
   private roll = 0;
   private levelTexture = STARFURY_PNG_KEY;
   private rollTexture: string | null = null;
+  usesIvanovaSprite = false;
 
   constructor(scene: Phaser.Scene, x: number, y: number) {
     super(scene, x, y, STARFURY_PNG_KEY);
@@ -41,7 +42,8 @@ export class Starfury extends Phaser.Physics.Arcade.Sprite {
   setHullSkin(skin: HullSkin): this {
     const textures = this.scene.textures;
     this.levelTexture = paintStarfury(textures, skin);
-    this.rollTexture = hasIvanovaSkin(textures) ? paintIvanovaRoll(textures, skin) : null;
+    this.usesIvanovaSprite = hasIvanovaSkin(textures);
+    this.rollTexture = this.usesIvanovaSprite ? paintIvanovaRoll(textures, skin) : null;
     this.applyRoll(this.roll);
     return this;
   }

@@ -1,8 +1,10 @@
+import { TURN_HOLD_MS } from './turnIntents';
 import { freshFlick, pollDoubleFlick } from './gestures';
 
 export interface TouchPilot {
   turn: number;
   thrust: number;
+  strafe: number;
   fire: boolean;
 }
 
@@ -18,6 +20,9 @@ export class TouchControls {
   private readonly fireEl: HTMLElement;
   private readonly flick = freshFlick();
   private turn = 0;
+  private turnSince = 0;
+  private noTurnUntilCenter = false;
+  private readonly strafes = new Map<number, -1 | 1>();
   private thrust = 0;
   private fire = false;
   private roll: -1 | 0 | 1 = 0;
@@ -49,7 +54,10 @@ export class TouchControls {
     const rollPort = this.pad('roll-btn roll-port', '⟲', 'Barrel roll left');
     const rollStarboard = this.pad('roll-btn roll-starboard', '⟳', 'Barrel roll right');
 
-    this.root.append(this.stick, rollPort, rollStarboard, this.fireEl);
+    const strafePort = this.pad('strafe-btn strafe-port', '↞', 'Strafe left');
+    const strafeStarboard = this.pad('strafe-btn strafe-starboard', '↠', 'Strafe right');
+
+    this.root.append(this.stick, rollPort, rollStarboard, this.fireEl, strafePort, strafeStarboard);
     parent.appendChild(this.root);
 
     this.stick.addEventListener('pointerdown', this.onStickDown);
@@ -61,6 +69,8 @@ export class TouchControls {
     this.fireEl.addEventListener('pointercancel', this.onFireUp);
     rollPort.addEventListener('pointerdown', (ev) => this.onRollButton(ev, -1));
     rollStarboard.addEventListener('pointerdown', (ev) => this.onRollButton(ev, 1));
+    this.bindStrafe(strafePort, -1);
+    this.bindStrafe(strafeStarboard, 1);
     this.root.addEventListener('contextmenu', (ev) => ev.preventDefault());
 
     this.mq.addEventListener('change', this.sync);
@@ -77,7 +87,14 @@ export class TouchControls {
   }
 
   getState(): TouchPilot {
-    return { turn: this.turn, thrust: this.thrust, fire: this.fire };
+    const held = !this.noTurnUntilCenter && performance.now() - this.turnSince >= TURN_HOLD_MS;
+    if (held && this.turn) this.flick.dir = 0; // A held turn cannot be the first half of a roll.
+    return {
+      turn: held ? this.turn : 0,
+      thrust: this.thrust,
+      strafe: Math.sign([...this.strafes.values()].reduce((sum, dir) => sum + dir, 0)),
+      fire: this.fire
+    };
   }
 
   consumeRoll(): -1 | 0 | 1 {
@@ -137,6 +154,7 @@ export class TouchControls {
     }
     this.stickPointer = null;
     this.turn = 0;
+    this.noTurnUntilCenter = false;
     this.thrust = 0;
     this.placeKnob(0, 0);
     pollDoubleFlick(this.flick, 0, 0, performance.now());
@@ -154,6 +172,7 @@ export class TouchControls {
     const mag = Math.hypot(rawX, rawY);
     if (mag < 0.14) {
       this.turn = 0;
+      this.noTurnUntilCenter = false;
       this.thrust = 0;
       this.placeKnob(0, 0);
       pollDoubleFlick(this.flick, 0, 0, performance.now());
@@ -163,12 +182,17 @@ export class TouchControls {
     const scaled = Math.min(1, (clamped - 0.14) / 0.86);
     const ux = rawX / mag;
     const uy = rawY / mag;
-    this.turn = ux * scaled;
+    const turn = ux * scaled;
+    if (Math.sign(turn) !== Math.sign(this.turn) || Math.abs(this.turn) < 0.28 && Math.abs(turn) >= 0.28) {
+      this.turnSince = performance.now();
+    }
+    this.turn = turn;
     this.thrust = -uy * scaled;
     this.placeKnob(ux * clamped, uy * clamped);
     const rolled = pollDoubleFlick(this.flick, this.turn, this.thrust, performance.now());
     if (rolled !== 0) {
       this.roll = rolled;
+      this.noTurnUntilCenter = true;
     }
   }
 
@@ -196,6 +220,23 @@ export class TouchControls {
     this.fire = false;
     this.fireEl.classList.remove('held');
   };
+
+  private bindStrafe(el: HTMLElement, dir: -1 | 1): void {
+    const stop = (ev: PointerEvent): void => {
+      this.strafes.delete(ev.pointerId);
+      el.classList.toggle('held', [...this.strafes.values()].includes(dir));
+    };
+    el.addEventListener('pointerdown', (ev) => {
+      ev.preventDefault();
+      el.setPointerCapture(ev.pointerId);
+      this.strafes.set(ev.pointerId, dir);
+      el.classList.add('held');
+      this.onRestart?.();
+    });
+    el.addEventListener('pointerup', stop);
+    el.addEventListener('pointercancel', stop);
+    el.addEventListener('lostpointercapture', stop);
+  }
 
   private readonly onRollButton = (ev: PointerEvent, dir: -1 | 1): void => {
     ev.preventDefault();
