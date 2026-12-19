@@ -14,10 +14,10 @@ export const STARFURY_TEXTURE_SIZE = 256;
 export const STARFURY_PNG_KEY = 'starfury-top';
 export const STARFURY_PNG_W = 146;
 export const STARFURY_PNG_H = 254;
-/** ~66 px wingspan × 38 px length on screen. */
-export const STARFURY_DISPLAY_SCALE = 0.26;
+/** ~43 px wingspan × 25 px length; original PNG is not redrawn. */
+export const STARFURY_DISPLAY_SCALE = 0.17;
 export const STARFURY_FRAME_COUNT = 16;
-/** Texture-space radius (~16 world px, same as before). */
+/** Texture-space radius (~10 world px at this display scale). */
 export const STARFURY_HIT_RADIUS = 60;
 
 const CENTER = STARFURY_TEXTURE_SIZE / 2;

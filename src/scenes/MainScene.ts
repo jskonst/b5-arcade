@@ -13,6 +13,7 @@ import {
   TapState
 } from '../input/gestures';
 import { playFx } from '../fx/pixelfx';
+import { mountSkinControls } from '../utils/starfurySkin';
 import { TouchControls } from '../input/TouchControls';
 import {
   ASTEROID_RADIUS,
@@ -142,6 +143,7 @@ export class MainScene extends Phaser.Scene {
     this.add.image(GAME_WIDTH / 2, GAME_HEIGHT / 2, STAR_LAYERS[2]).setDepth(2);
 
     this.ship = new Starfury(this, GAME_WIDTH / 2, GAME_HEIGHT / 2);
+    const unmountSkin = mountSkinControls(skin => this.ship.setHullSkin(skin));
     this.invulnUntil = this.time.now + RESPAWN_INVULN;
     // one exhaust + one retro flame per engine pod
     this.exhaust = [0, 1].map(() => this.add.image(0, 0, EXHAUST_KEY).setOrigin(1, 0.5).setDepth(4.5).setVisible(false));
@@ -245,6 +247,7 @@ export class MainScene extends Phaser.Scene {
       this.input.off('pointerdown', this.onPointerDown, this);
       this.input.off('pointerup', this.onPointerUp, this);
       this.touch.destroy();
+      unmountSkin();
       delete window.__B5__;
     });
   }

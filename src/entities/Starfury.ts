@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { HullSkin, paintStarfury } from '../utils/starfurySkin';
 import {
   STARFURY_DISPLAY_SCALE,
   STARFURY_HIT_RADIUS,
@@ -32,11 +33,9 @@ export class Starfury extends Phaser.Physics.Arcade.Sprite {
     body.setDrag(24, 24);
   }
 
-  /** Skins are not supported on the bitmap sprite yet: plain tint of the whole ship. */
-  setSkinTint(color: number): this {
-    if (color === 0xffffff) this.clearTint();
-    else this.setTint(color);
-    return this;
+  /** Set panel/trim colours without tinting engines, canopy or altering the texture dimensions. */
+  setHullSkin(skin: HullSkin): this {
+    return this.setTexture(paintStarfury(this.scene.textures,skin));
   }
 
   /** Current roll angle in radians (0 = level). */
