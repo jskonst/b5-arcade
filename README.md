@@ -23,7 +23,9 @@ npm run dev
 
 ## Управление
 
-Бочка — оборот вокруг продольной оси (~0.56 с). Пока она играется, столкновения не снимают жизнь.
+Бочка — оборот вокруг продольной оси (~0.56 с). На спрайтах меняется ракурс,
+видны бок и днище корабля; цвета крыльев сохраняются. Пока бочка играется,
+столкновения не снимают жизнь.
 Сразу повторить бочку нельзя: короткая пауза после оборота, чтобы неуязвимость не была постоянной.
 
 ### Клавиатура
@@ -75,6 +77,6 @@ npm run dev
 The default sprite is an adapted render of [Ivanova’s Fury](https://blendswap.com/blend/12366)
 by **ChrisKuhn**, licensed [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 Changes: isolated the ship from the display scene, re-lit and rendered it from a
-near-overhead orthographic angle, fitted it to the game sprite, and added paint
-regions for wing customization. The source Blender file is not bundled.
+near-overhead orthographic angle and 20 roll angles, fitted the renders to the
+game sprite, and added projected masks for wing customization. The source Blender file is not bundled.
 Use `?ship=classic` to compare with the previous sprite.
