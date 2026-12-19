@@ -29,6 +29,7 @@ export const ASTEROID_SCORE: Record<AsteroidSize, number> = {
 export const BULLET_KEY = 'bullet';
 export const EXHAUST_KEYS = ['exhaust-0', 'exhaust-1', 'exhaust-2', 'exhaust-3'] as const;
 export const RETRO_KEY = 'retro';
+export const STRAFE_JET_KEY = 'strafe-jet';
 export const NOZZLE_KEY = 'nozzle';
 export const NOZZLE_COLD_KEY = 'nozzle-cold';
 export const STAR_LAYERS = ['stars-far', 'stars-mid', 'stars-near'] as const;
@@ -182,6 +183,19 @@ export function makeThrustTextures(scene: Phaser.Scene): void {
     scene.textures.get(key).setFilter(Phaser.Textures.FilterMode.NEAREST);
   });
   plume(RETRO_KEY, 14, 8);
+  // Maneuvering gas, not a copy of the main/retro plume. Two white pixels at the bell.
+  canvasTexture(scene, STRAFE_JET_KEY, 7, 4, (ctx) => {
+    ctx.fillStyle = 'rgba(95,177,236,0.43)';
+    ctx.fillRect(1, 0, 3, 1);
+    ctx.fillRect(2, 3, 2, 1);
+    ctx.fillRect(5, 1, 2, 1);
+    ctx.fillStyle = 'rgba(145,218,250,0.78)';
+    ctx.fillRect(1, 1, 4, 1);
+    ctx.fillRect(1, 2, 3, 1);
+    ctx.fillStyle = '#eefcff';
+    ctx.fillRect(0, 1, 2, 2);
+  });
+  scene.textures.get(STRAFE_JET_KEY).setFilter(Phaser.Textures.FilterMode.NEAREST);
   // Recessed circular bell with a ribbed rim; the top-view sprite foreshortens it.
   for (const [key, firing] of [[NOZZLE_COLD_KEY, false], [NOZZLE_KEY, true]] as const) {
     canvasTexture(scene, key, 16, 16, (ctx) => {

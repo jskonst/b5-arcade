@@ -1,6 +1,15 @@
 import { expect, test, type Page } from '@playwright/test';
 
 const state = (page: Page) => page.evaluate(() => window.__B5__!.getState());
+const visiblePuffs = (page: Page) => page.evaluate(() => {
+  const scene = window.__B5__!.scene as unknown as {
+    ship: { y: number };
+    sideJet: { visible: boolean; y: number; angle: number; texture: { key: string } }[];
+  };
+  return scene.sideJet.flatMap(jet => jet.visible ? [{
+    side: Math.sign(jet.y - scene.ship.y), angle: jet.angle, texture: jet.texture.key,
+  }] : []);
+});
 async function start(page: Page, touch = false) {
   const errors: string[] = [];
   page.on('pageerror', e => errors.push(e.message));
@@ -38,11 +47,14 @@ test('mouse and keyboard roll without yaw; Z/C strafe', async ({ page }) => {
   for (const [key, sign] of [['c', 1], ['z', -1]] as const) {
     await page.keyboard.down(key);
     try {
+      await expect.poll(() => visiblePuffs(page), { intervals: [20, 25, 30] })
+        .toEqual([{ side: -sign, angle: -sign * 90, texture: 'strafe-jet' }]);
       await expect.poll(async () => (await state(page)).vy * sign).toBeGreaterThan(15);
       const now = await state(page);
       expect(now.vx).toBeCloseTo(0, 3);
       expect(now.angle).toBeCloseTo(angle, 6);
     } finally { await page.keyboard.up(key); }
+    await expect.poll(() => visiblePuffs(page)).toEqual([]);
   }
   expect(errors).toEqual([]);
 });
@@ -60,7 +72,12 @@ test('portrait touch controls work and the opened skin menu clears them', async 
     const points = [{ x: button.x + button.width / 2, y: button.y + button.height / 2 }];
     const cdp = await context.newCDPSession(page);
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: points });
-    try { await expect.poll(async () => (await state(page)).vy).toBeLessThan(-15); }
+    try {
+      await expect.poll(() => visiblePuffs(page), { intervals: [20, 25, 30] })
+        .toEqual([{ side: 1, angle: 90, texture: 'strafe-jet' }]);
+      await expect.poll(async () => (await state(page)).vy).toBeLessThan(-15);
+      expect((await state(page)).angle).toBeCloseTo(0, 6);
+    }
     finally { await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); }
     await verifyRoll(page, 0, () => page.getByRole('button', { name: 'Barrel roll right' }).tap());
     await page.locator('#ship-skin summary').tap();
