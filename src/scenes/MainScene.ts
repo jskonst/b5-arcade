@@ -19,7 +19,7 @@ import { TurnIntents } from '../input/turnIntents';
 import {
   ASTEROID_RADIUS,
   AsteroidSize,
-  EXHAUST_KEY,
+  EXHAUST_KEYS,
   GAME_HEIGHT,
   GAME_WIDTH,
   NOZZLE_COLD_KEY,
@@ -167,7 +167,7 @@ export class MainScene extends Phaser.Scene {
     this.invulnUntil = this.time.now + RESPAWN_INVULN;
     const nozzle = (key: string, depth: number) => this.add.image(0, 0, key)
       .setOrigin(0, 0.5).setDepth(depth).setVisible(false);
-    this.exhaust = [0, 1, 2, 3].map(() => nozzle(EXHAUST_KEY, 4.5));
+    this.exhaust = [0, 1, 2, 3].map(() => nozzle(EXHAUST_KEYS[0], 4.5));
     this.retro = [0, 1].map(() => nozzle(RETRO_KEY, 4.5));
     this.engineGlow = [0, 1].map(() => nozzle(NOZZLE_COLD_KEY, 5.1).setOrigin(0.5));
     this.sideGlow = [0, 1].map(() => nozzle(NOZZLE_COLD_KEY, 5.1).setOrigin(0.5));
@@ -381,8 +381,10 @@ export class MainScene extends Phaser.Scene {
       jet.setVisible(thrusting && bell !== undefined);
       if (!bell || !thrusting) return;
       const [x, y] = bell;
+      const frame = EXHAUST_KEYS[(Math.floor(time / 60) + i) % EXHAUST_KEYS.length];
+      if (jet.texture.key !== frame) jet.setTexture(frame);
       jet.setPosition(this.ship.x + cos * x - sin * y, this.ship.y + sin * x + cos * y)
-        .setAngle(angle + 180).setScale((0.22 + thrust * 0.17) * flutter, 0.36);
+        .setAngle(angle + 180).setScale(0.65 + thrust * 0.42, 0.9);
     });
     for (let i = 0; i < 2; i++) {
       const side = i === 0 ? -1 : 1;

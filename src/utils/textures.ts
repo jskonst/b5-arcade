@@ -27,7 +27,7 @@ export const ASTEROID_SCORE: Record<AsteroidSize, number> = {
 };
 
 export const BULLET_KEY = 'bullet';
-export const EXHAUST_KEY = 'exhaust';
+export const EXHAUST_KEYS = ['exhaust-0', 'exhaust-1', 'exhaust-2', 'exhaust-3'] as const;
 export const RETRO_KEY = 'retro';
 export const NOZZLE_KEY = 'nozzle';
 export const NOZZLE_COLD_KEY = 'nozzle-cold';
@@ -161,23 +161,25 @@ export function makeThrustTextures(scene: Phaser.Scene): void {
       ctx.fillRect(0, mid - 1, Math.max(2, length * 0.21), 2);
     });
   }
-  canvasTexture(scene, EXHAUST_KEY, 40, 10, (ctx) => {
-    const wake = ctx.createLinearGradient(0, 5, 40, 5);
-    wake.addColorStop(0, 'rgba(230, 249, 255, 0.96)');
-    wake.addColorStop(0.18, 'rgba(172, 225, 255, 0.85)');
-    wake.addColorStop(0.55, 'rgba(91, 158, 255, 0.53)');
-    wake.addColorStop(1, 'rgba(62, 102, 236, 0)');
-    ctx.fillStyle = wake;
-    ctx.beginPath(); ctx.moveTo(0, 2);
-    ctx.quadraticCurveTo(10, 2, 40, 5);
-    ctx.quadraticCurveTo(10, 8, 0, 8);
-    ctx.closePath(); ctx.fill();
-    // Compact white root, not a halo; most of the streak is translucent blue.
-    const root = ctx.createLinearGradient(0, 5, 13, 5);
-    root.addColorStop(0, 'rgba(250, 254, 255, 1)');
-    root.addColorStop(1, 'rgba(179, 225, 255, 0)');
-    ctx.fillStyle = root;
-    ctx.beginPath(); ctx.moveTo(0, 3.2); ctx.lineTo(13, 5); ctx.lineTo(0, 6.8); ctx.fill();
+  // One texel per game pixel at full thrust. All frames retain a white root.
+  const wakeFrames = [
+    ['..bb..........', 'wwiibbbccccc..', 'wiibbbcccc....', '..bb..........'],
+    ['.ibbb.........', 'wwiiibbbbcccc.', 'wiibbbbccccc..', '...bbb........'],
+    ['...bb.........', 'wwiibbbbbccccc', 'wiibbbbccc....', '..bb..........'],
+    ['.ibb..........', 'wwiibbbbcccc..', 'wiiibbbcccccc.', '...bb.........']
+  ];
+  const palette: Record<string, string> = {
+    w: '#f5fcff', i: '#aedfff', b: 'rgba(107,177,255,0.66)', c: 'rgba(71,125,240,0.34)'
+  };
+  EXHAUST_KEYS.forEach((key, index) => {
+    canvasTexture(scene, key, 14, 4, (ctx) => {
+      wakeFrames[index].forEach((row, y) => [...row].forEach((pixel, x) => {
+        if (pixel === '.') return;
+        ctx.fillStyle = palette[pixel];
+        ctx.fillRect(x, y, 1, 1);
+      }));
+    });
+    scene.textures.get(key).setFilter(Phaser.Textures.FilterMode.NEAREST);
   });
   plume(RETRO_KEY, 14, 8);
   // Recessed circular bell with a ribbed rim; the top-view sprite foreshortens it.
