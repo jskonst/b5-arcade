@@ -6,6 +6,7 @@ type Point = [number, number];
 type RGB = [number, number, number];
 
 const TEXTURE = 'starfury-painted';
+export const IVANOVA_TEXTURE_KEY = 'starfury-ivanova';
 const PREFERENCE = 'b5-arcade.skin.v1';
 export const DEFAULT_HULL_SKIN: HullSkin = { panels: null, trim: null };
 const COLOR = /^#[0-9a-f]{6}$/i;
@@ -14,6 +15,10 @@ const COLOR = /^#[0-9a-f]{6}$/i;
 // Fold y for the wing pair while leaving the four outboard engine housings untouched.
 const WING: Point[] = [[69,48],[99,48],[116,72],[133,97],[114,105],[89,91],[74,71]];
 const TRIM: Point[] = [[81,61],[105,59],[111,68],[85,70]];
+// Paint only the inboard part of each rendered wing. Keep the nose,
+// engines, central insignia and the small squadron decal unmodified.
+const IVANOVA_WING: Point[] = [[59,49],[83,49],[106,91],[74,94],[64,84],[66,75]];
+const IVANOVA_TRIM: Point[] = [[85,48],[99,48],[114,92],[106,91]];
 // The stock PNG ends at a straight cut through the forward deck. Rebuild the
 // missing nose from the top view; keep the four large window facets for other views.
 const RESTORED_WIDTH = 170;
@@ -73,10 +78,12 @@ function tinted(color: RGB, light: number): RGB {
 }
 
 /** Preserve every alpha pixel and paint only the masked areas; source asset is left intact. */
-export function applyHullSkin(data: ImageData, skin: HullSkin): void {
+export function applyHullSkin(data: ImageData, skin: HullSkin, ivanova = false): void {
   if (data.width!==STARFURY_PNG_W || data.height!==STARFURY_PNG_H) return;
   const pixels=data.data;
   const panels=rgb(skin.panels), trim=rgb(skin.trim);
+  const wing=ivanova ? IVANOVA_WING : WING;
+  const stripe=ivanova ? IVANOVA_TRIM : TRIM;
   for (let y=0;y<data.height;y++) for (let x=0;x<data.width;x++) {
     const at=(y*data.width+x)*4;
     if (!pixels[at+3]) continue;
@@ -86,10 +93,12 @@ export function applyHullSkin(data: ImageData, skin: HullSkin): void {
     let paint: RGB|null=null;
     const warmBadge = x>=102 && y>=95 && y<=157 &&
       pixels[at]>100 && pixels[at]>pixels[at+1]*1.1 && pixels[at]>pixels[at+2]*1.3;
-    if (warmBadge) continue;
-    if (inside(px,sy,TRIM)) {
+    const squadronDecal=ivanova && y>=170 && y<=185 && x>=74 && x<=90 &&
+      Math.max(pixels[at],pixels[at+1],pixels[at+2])-Math.min(pixels[at],pixels[at+1],pixels[at+2])>30;
+    if (warmBadge || squadronDecal) continue;
+    if (inside(px,sy,stripe)) {
       if (trim) paint=tinted(trim,light);
-    } else if (panels && inside(px,sy,WING)) {
+    } else if (panels && inside(px,sy,wing)) {
       paint=tinted(panels,light);
     }
     if (paint) [pixels[at],pixels[at+1],pixels[at+2]]=paint;
@@ -97,12 +106,27 @@ export function applyHullSkin(data: ImageData, skin: HullSkin): void {
 }
 
 export function paintStarfury(textures: Phaser.Textures.TextureManager, skin: HullSkin): string {
-  const source=textures.get(STARFURY_PNG_KEY).getSourceImage();
+  const classic=new URLSearchParams(window.location.search).get('ship')==='classic';
+  const ivanova=!classic && textures.exists(IVANOVA_TEXTURE_KEY);
+  const sourceKey=ivanova ? IVANOVA_TEXTURE_KEY : STARFURY_PNG_KEY;
+  const source=textures.get(sourceKey).getSourceImage();
   if (!(source instanceof HTMLImageElement) || source.naturalWidth!==STARFURY_PNG_W ||
       source.naturalHeight!==STARFURY_PNG_H) return STARFURY_PNG_KEY;
   const existing=textures.exists(TEXTURE) ? textures.get(TEXTURE) as Phaser.Textures.CanvasTexture : null;
   const texture=existing ?? textures.createCanvas(TEXTURE,STARFURY_PNG_W,STARFURY_PNG_H);
   if (!texture) return STARFURY_PNG_KEY;
+  if (ivanova) {
+    const ctx=texture.getContext();
+    ctx.clearRect(0,0,STARFURY_PNG_W,STARFURY_PNG_H);
+    ctx.drawImage(source,0,0);
+    if (skin.panels || skin.trim) {
+      const image=ctx.getImageData(0,0,STARFURY_PNG_W,STARFURY_PNG_H);
+      applyHullSkin(image,skin,true);
+      ctx.putImageData(image,0,0);
+    }
+    texture.refresh();
+    return TEXTURE;
+  }
   // Paint skins on the original registration first, then composite the same
   // nose for every skin. Keep the texture/hitbox dimensions and wingspan unchanged.
   const restored=document.createElement('canvas');
