@@ -27,8 +27,7 @@ import {
 import {
   STARFURY_NOSE_OFFSET,
   STARFURY_RETRO_OFFSET,
-  STARFURY_TAIL_OFFSET,
-  starfuryPodSpan
+  STARFURY_TAIL_OFFSET
 } from '../utils/starfuryModel';
 
 const SHIP_TURN = 280;
@@ -308,7 +307,7 @@ export class MainScene extends Phaser.Scene {
       this.ship.setAcceleration(0, 0);
     }
 
-    const span = starfuryPodSpan(this.ship.rollAngle);
+    const span = this.ship.enginePodSpan;
     const pods = [-1, 1].map((s) => ({ x: -sin * span * s, y: cos * span * s }));
     this.exhaust.forEach((e) => e.setVisible(thrust > 0.08));
     this.retro.forEach((r) => r.setVisible(thrust < -0.08));

@@ -1,11 +1,13 @@
 import Phaser from 'phaser';
-import { HullSkin, paintStarfury } from '../utils/starfurySkin';
+import { ivanovaRollFrame, paintIvanovaRoll } from '../utils/starfuryRoll';
+import { hasIvanovaSkin, HullSkin, paintStarfury } from '../utils/starfurySkin';
 import {
   STARFURY_DISPLAY_SCALE,
   STARFURY_HIT_RADIUS,
   STARFURY_PNG_H,
   STARFURY_PNG_KEY,
-  STARFURY_PNG_W
+  STARFURY_PNG_W,
+  starfuryPodSpan
 } from '../utils/starfuryModel';
 
 /** One full spin about the nose. Damage is ignored for this long. */
@@ -19,6 +21,8 @@ export class Starfury extends Phaser.Physics.Arcade.Sprite {
   private rollDir: -1 | 1 = 1;
   private progress = 0;
   private roll = 0;
+  private levelTexture = STARFURY_PNG_KEY;
+  private rollTexture: string | null = null;
 
   constructor(scene: Phaser.Scene, x: number, y: number) {
     super(scene, x, y, STARFURY_PNG_KEY);
@@ -35,7 +39,11 @@ export class Starfury extends Phaser.Physics.Arcade.Sprite {
 
   /** Set panel/trim colours without tinting engines, canopy or altering the texture dimensions. */
   setHullSkin(skin: HullSkin): this {
-    return this.setTexture(paintStarfury(this.scene.textures,skin));
+    const textures = this.scene.textures;
+    this.levelTexture = paintStarfury(textures, skin);
+    this.rollTexture = hasIvanovaSkin(textures) ? paintIvanovaRoll(textures, skin) : null;
+    this.applyRoll(this.roll);
+    return this;
   }
 
   /** Current roll angle in radians (0 = level). */
@@ -43,11 +51,27 @@ export class Starfury extends Phaser.Physics.Arcade.Sprite {
     return this.roll;
   }
 
-  /** Fake longitudinal roll: squash the wingspan (local Y) by |cos(roll)|. */
+  /** The upper/lower engine banks remain separated when the render is edge-on. */
+  get enginePodSpan(): number {
+    return this.rollTexture
+      ? Math.hypot(starfuryPodSpan(this.roll), 6 * Math.sin(this.roll))
+      : starfuryPodSpan(this.roll);
+  }
+
+  /** Animate genuine bank angles, or squash the classic sprite if the sheet is unavailable. */
   private applyRoll(roll: number): void {
     this.roll = roll;
-    const k = Math.max(0.08, Math.abs(Math.cos(roll)));
-    this.setScale(STARFURY_DISPLAY_SCALE, STARFURY_DISPLAY_SCALE * k);
+    const frame = this.rollTexture ? ivanovaRollFrame(roll) : 0;
+    if (frame && this.rollTexture) {
+      this.setScale(STARFURY_DISPLAY_SCALE);
+      if (this.texture.key !== this.rollTexture || Number(this.frame.name) !== frame) {
+        this.setTexture(this.rollTexture, frame);
+      }
+    } else {
+      const k = this.rollTexture ? 1 : Math.max(0.08, Math.abs(Math.cos(roll)));
+      this.setScale(STARFURY_DISPLAY_SCALE, STARFURY_DISPLAY_SCALE * k);
+      if (this.texture.key !== this.levelTexture) this.setTexture(this.levelTexture);
+    }
   }
 
   get isRolling(): boolean {

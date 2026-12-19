@@ -67,7 +67,7 @@ function inside(x: number, y: number, points: Point[]): boolean {
 }
 
 const safeColor = (value: unknown) => typeof value === 'string' && COLOR.test(value) ? value : null;
-function rgb(value: string | null): RGB | null {
+export function rgb(value: string | null): RGB | null {
   const clean=safeColor(value);
   return clean ? [1,3,5].map(i=>Number.parseInt(clean.slice(i,i+2),16)) as RGB : null;
 }
@@ -105,9 +105,12 @@ export function applyHullSkin(data: ImageData, skin: HullSkin, ivanova = false):
   }
 }
 
+export function hasIvanovaSkin(textures: Phaser.Textures.TextureManager): boolean {
+  return new URLSearchParams(window.location.search).get('ship')!=='classic' && textures.exists(IVANOVA_TEXTURE_KEY);
+}
+
 export function paintStarfury(textures: Phaser.Textures.TextureManager, skin: HullSkin): string {
-  const classic=new URLSearchParams(window.location.search).get('ship')==='classic';
-  const ivanova=!classic && textures.exists(IVANOVA_TEXTURE_KEY);
+  const ivanova=hasIvanovaSkin(textures);
   const sourceKey=ivanova ? IVANOVA_TEXTURE_KEY : STARFURY_PNG_KEY;
   const source=textures.get(sourceKey).getSourceImage();
   if (!(source instanceof HTMLImageElement) || source.naturalWidth!==STARFURY_PNG_W ||
