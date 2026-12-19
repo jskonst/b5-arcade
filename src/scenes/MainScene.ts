@@ -21,6 +21,7 @@ import {
   EXHAUST_KEY,
   GAME_HEIGHT,
   GAME_WIDTH,
+  NOZZLE_COLD_KEY,
   NOZZLE_KEY,
   RETRO_KEY,
   STAR_LAYERS
@@ -164,8 +165,8 @@ export class MainScene extends Phaser.Scene {
       .setOrigin(0, 0.5).setDepth(depth).setVisible(false);
     this.exhaust = [0, 1].map(() => nozzle(EXHAUST_KEY, 4.5));
     this.retro = [0, 1].map(() => nozzle(RETRO_KEY, 4.5));
-    this.engineGlow = [0, 1].map(() => nozzle(NOZZLE_KEY, 5.1).setOrigin(0.5));
-    this.sideGlow = [0, 1].map(() => nozzle(NOZZLE_KEY, 5.1).setOrigin(0.5));
+    this.engineGlow = [0, 1].map(() => nozzle(NOZZLE_COLD_KEY, 5.1).setOrigin(0.5));
+    this.sideGlow = [0, 1].map(() => nozzle(NOZZLE_COLD_KEY, 5.1).setOrigin(0.5));
     this.sideJet = [0, 1].map(() => nozzle(RETRO_KEY, 4.5));
 
     const style: Phaser.Types.GameObjects.Text.TextStyle = {
@@ -373,16 +374,25 @@ export class MainScene extends Phaser.Scene {
       const active = thrust > 0.08;
       const reversing = thrust < -0.08;
       const sideFire = Math.max(0, -side * strafe);
+      // Pulse only the rendered jet, never the sideways acceleration.
+      const pulse = sideFire * Math.max(0, Math.cos(time / 34));
       this.exhaust[i].setPosition(x - cos * aft, y - sin * aft).setAngle(angle + 180)
-        .setVisible(active).setScale((0.23 + Math.max(0, thrust) * 0.15) * flutter, 0.37);
+        .setVisible(active).setScale((0.20 + Math.max(0, thrust) * 0.15) * flutter, 0.28);
       this.retro[i].setPosition(x + cos * fore, y + sin * fore).setAngle(angle)
-        .setVisible(reversing).setScale((0.22 + Math.max(0, -thrust) * 0.15) * flutter, 0.34);
-      this.engineGlow[i].setPosition(x - cos * aft, y - sin * aft).setAngle(angle)
-        .setScale(0.21, 0.19).setAlpha(active ? 0.93 : 0.34).setVisible(true);
+        .setVisible(reversing).setScale((0.22 + Math.max(0, -thrust) * 0.15) * flutter, 0.28);
+      const aftKey = active || reversing ? NOZZLE_KEY : NOZZLE_COLD_KEY;
+      const sideKey = pulse > 0.1 ? NOZZLE_KEY : NOZZLE_COLD_KEY;
+      if (this.engineGlow[i].texture.key !== aftKey) this.engineGlow[i].setTexture(aftKey);
+      if (this.sideGlow[i].texture.key !== sideKey) this.sideGlow[i].setTexture(sideKey);
+      // The forward bell lights on reverse; the main bell lights on forward thrust.
+      const bell = reversing ? fore : -aft;
+      this.engineGlow[i].setPosition(x + cos * bell, y + sin * bell).setAngle(angle)
+        .setScale(0.12, 0.20).setAlpha(active || reversing ? 1 : 0.73).setVisible(true);
       this.sideGlow[i].setPosition(x, y).setAngle(angle + side * 90)
-        .setScale(0.18, 0.16).setAlpha(0.28 + sideFire * 0.6).setVisible(true);
+        .setScale(0.10, 0.15).setAlpha(0.65 + pulse * 0.35).setVisible(true);
       this.sideJet[i].setPosition(x, y).setAngle(angle + side * 90)
-        .setVisible(sideFire > 0.11).setScale((0.20 + sideFire * 0.12) * flutter, 0.29);
+        .setVisible(pulse > 0.1).setAlpha(pulse)
+        .setScale((0.11 + pulse * 0.19) * flutter, 0.22);
     }
   }
 
