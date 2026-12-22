@@ -122,6 +122,7 @@ export class MainScene extends Phaser.Scene {
   private rescuePod: RescuePod | null = null;
   private rescued = 0;
   private patrol = false;
+  private vectorPilot = false;
   private travel: PatrolTravel | null = null;
   private starTiles: Phaser.GameObjects.TileSprite[] = [];
   private exhaust: Phaser.GameObjects.Image[] = [];
@@ -159,6 +160,7 @@ export class MainScene extends Phaser.Scene {
     this.rescuePod = null;
     this.travel = null;
     this.patrol = new URLSearchParams(location.search).get('mode') === 'patrol';
+    this.vectorPilot = new URLSearchParams(location.search).get('pilot') === 'vector';
     this.starTiles = [];
     this.lives = START_LIVES;
     this.level = 1;
@@ -219,7 +221,7 @@ export class MainScene extends Phaser.Scene {
       }
     });
     const hint = this.touch.visible
-      ? 'STICK TURNS  ·  ↞↠ STRAFE  ·  ⟲⟳ ROLLS  ·  FIRE SHOOTS'
+      ? this.vectorPilot ? 'STICK POINTS TO FLIGHT DIRECTION  ·  ↞↠ STRAFE  ·  ⟲⟳ ROLLS' : 'STICK TURNS  ·  ↞↠ STRAFE  ·  ⟲⟳ ROLLS  ·  FIRE SHOOTS'
       : 'WASD / ARROWS MOVE  ·  Z/C STRAFE  ·  Q/E OR DOUBLE-CLICK ROLLS  ·  SPACE FIRES';
     const hintText = this.add
       .text(16, 74, hint, {
@@ -376,7 +378,10 @@ export class MainScene extends Phaser.Scene {
     const keyThrust =
       (this.keys.up.isDown || this.keys.w.isDown ? 1 : 0) +
       (this.keys.down.isDown || this.keys.s.isDown ? -1 : 0);
-    const thrust = Phaser.Math.Clamp(keyThrust + touch.thrust, -1, 1);
+    const aimStrength = Math.min(1, Math.hypot(touch.aimX, touch.aimY));
+    const vectorActive = this.vectorPilot && aimStrength > 0.08 && keyThrust === 0 && this.keyboardTurn() === 0;
+    const aimAngle = Phaser.Math.RadToDeg(Math.atan2(touch.aimY, touch.aimX));
+    let thrust = this.vectorPilot ? keyThrust : Phaser.Math.Clamp(keyThrust + touch.thrust, -1, 1);
     const strafe = Phaser.Math.Clamp(Number(this.keys.c.isDown) - Number(this.keys.z.isDown) + touch.strafe, -1, 1);
 
     // Keep heading and momentum under pilot control. The roll only changes the render.
@@ -389,7 +394,16 @@ export class MainScene extends Phaser.Scene {
     if (roll !== 0) this.requestRoll(time, roll);
     this.ship.updateRoll(time);
     if (!this.ship.isRolling && roll === 0) {
-      this.ship.angle += nudge + Phaser.Math.Clamp(action.turn + touch.turn, -1, 1) * SHIP_TURN * dt;
+      if (vectorActive) {
+        const headingError = Phaser.Math.Angle.WrapDegrees(aimAngle - this.ship.angle);
+        const turn = Phaser.Math.Clamp(headingError, -SHIP_TURN * dt, SHIP_TURN * dt);
+        this.ship.angle += turn;
+        const remaining = Math.abs(Phaser.Math.Angle.WrapDegrees(aimAngle - this.ship.angle));
+        // A new stick direction turns the nose before accelerating. No sideways teleport or auto-brake.
+        thrust = remaining < 12 ? aimStrength * Math.cos(Phaser.Math.DegToRad(remaining)) : 0;
+      } else {
+        this.ship.angle += nudge + Phaser.Math.Clamp(action.turn + (this.vectorPilot ? 0 : touch.turn), -1, 1) * SHIP_TURN * dt;
+      }
     }
     const rad = Phaser.Math.DegToRad(this.ship.angle);
     const cos = Math.cos(rad);
@@ -443,10 +457,10 @@ export class MainScene extends Phaser.Scene {
     const flutter = 0.92 + 0.08 * Math.sin(time / 34);
     const angle = this.ship.angle;
     const thrusting = thrust > 0.08;
-    const bells = ivanova ? ivanovaAftBells(this.ship.ivanovaRollPose).map(([x, y]) => [
+    const bells = this.ship.aftBells3d ?? (ivanova ? ivanovaAftBells(this.ship.ivanovaRollPose).map(([x, y]) => [
       (x - STARFURY_PNG_W / 2) * STARFURY_DISPLAY_SCALE,
       (y - STARFURY_PNG_H / 2) * STARFURY_DISPLAY_SCALE
-    ]) : [[-aft, -span], [-aft, span]];
+    ]) : [[-aft, -span], [-aft, span]]);
     this.exhaust.forEach((jet, i) => {
       const bell = bells[i];
       jet.setVisible(thrusting && bell !== undefined);

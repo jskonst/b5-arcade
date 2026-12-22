@@ -36,4 +36,19 @@ for (const mode of ['arcade', 'patrol'] as const) {
   if (mode === active) link.setAttribute('aria-current', 'page');
 }
 
+for (const [parameter, options, fallback] of [
+  ['pilot', ['classic', 'vector'], 'classic'],
+  ['ship', ['sprite', '3d'], 'sprite']
+] as const) {
+  const active = new URLSearchParams(location.search).get(parameter) === options[1] ? options[1] : fallback;
+  for (const option of options) {
+    const link = document.getElementById(parameter + '-' + option) as HTMLAnchorElement | null;
+    if (!link) continue;
+    const url = new URL(location.href);
+    url.searchParams.set(parameter, option);
+    link.href = url.href;
+    if (option === active) link.setAttribute('aria-current', 'page');
+  }
+}
+
 new Phaser.Game(config);

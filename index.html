@@ -159,9 +159,9 @@
           font-size: 14px;
         }
       }
-      #mode-links { display: flex; padding: 5px 8px; gap: 5px; }
-      #mode-links a { flex: 1; text-align: center; padding: 8px; color: #d7ecff; border: 1px solid #536e84; border-radius: 4px; text-decoration: none; touch-action: manipulation; }
-      #mode-links a[aria-current="page"] { background: #294d60; color: #fff; border-color: #9fd8ff; }
+      #mode-links, #pilot-links, #ship-links { display: flex; padding: 5px 8px; gap: 5px; }
+       #mode-links a, #pilot-links a, #ship-links a { flex: 1; text-align: center; padding: 8px; color: #d7ecff; border: 1px solid #536e84; border-radius: 4px; text-decoration: none; touch-action: manipulation; }
+      #mode-links a[aria-current="page"], #pilot-links a[aria-current="page"], #ship-links a[aria-current="page"] { background: #294d60; color: #fff; border-color: #9fd8ff; }
       #rescue-hud { display: none; }
       @media (max-width: 600px) and (orientation: portrait) {
         #rescue-hud {
@@ -206,6 +206,14 @@
       <nav id="mode-links" aria-label="Game mode">
         <a id="mode-arcade" href="?mode=arcade">Arcade</a>
         <a id="mode-patrol" href="?mode=patrol">Patrol</a>
+      </nav>
+      <nav id="pilot-links" aria-label="Touch stick mode">
+        <a id="pilot-classic" href="?pilot=classic">Classic stick</a>
+        <a id="pilot-vector" href="?pilot=vector">Vector stick</a>
+      </nav>
+      <nav id="ship-links" aria-label="Ship rendering">
+        <a id="ship-sprite" href="?ship=sprite">Sprite</a>
+        <a id="ship-3d" href="?ship=3d">3D test</a>
       </nav>
       <label for="skin-panels">Wing panels <input type="color" id="skin-panels" value="#8998a7"></label>
       <label for="skin-trim">Trim <input type="color" id="skin-trim" value="#cea35e"></label>
