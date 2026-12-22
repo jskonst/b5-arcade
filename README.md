@@ -87,3 +87,14 @@ Changes: isolated the ship from the display scene, re-lit and rendered it from a
 near-overhead orthographic angle and 20 roll angles, fitted the renders to the
 game sprite, and added projected masks for wing customization. The source Blender file is not bundled.
 Use `?ship=classic` to compare with the previous sprite.
+
+## Спасательная миссия
+
+В каждой волне появляется капсула с сигналом бедствия. Подлетите к голубому
+маяку, замедлите Starfury (задним ходом и стрейфом) и удержитесь в круге
+с малой скоростью около 1,2 секунды. Всплывающий индикатор показывает прогресс;
+быстрый пролёт, бочка или выход из круга сбрасывают его. За спасение начисляются
+300 очков, один раз за волну. Можно пропустить капсулу и продолжить обычную
+аркаду. Счётчик спасённых капсул сохраняется между волнами до рестарта.
+На телефоне сверху дополнительно отображается крупный статус спасения и
+полоса сближения. Новых кнопок не требуется.

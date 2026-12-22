@@ -159,7 +159,23 @@
           font-size: 14px;
         }
       }
+      #rescue-hud { display: none; }
       @media (max-width: 600px) and (orientation: portrait) {
+        #rescue-hud {
+          display: block;
+          position: fixed;
+          inset: max(14px, env(safe-area-inset-top)) 16px auto;
+          z-index: 15;
+          color: #b5e9f6;
+          background: #101927;
+          border: 1px solid #32637a;
+          border-radius: 9px;
+          padding: 12px;
+          font: 14px/1.45 "Courier New", monospace;
+          pointer-events: none;
+        }
+        #rescue-hud progress { display: block; width: 100%; height: 6px; margin-top: 8px; accent-color: #8af5c2; }
+
         #ship-skin[open] {
           top: max(44px, calc(env(safe-area-inset-top) + 32px));
           bottom: auto;
@@ -178,6 +194,10 @@
   </head>
   <body>
     <div id="game"></div>
+    <div id="rescue-hud">
+      <div id="rescue-status" role="status">Search and rescue</div>
+      <progress id="rescue-progress" aria-label="Rescue docking progress" max="1" value="0"></progress>
+    </div>
     <details id="ship-skin">
       <summary>Ship skin</summary>
       <label for="skin-panels">Wing panels <input type="color" id="skin-panels" value="#8998a7"></label>

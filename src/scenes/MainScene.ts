@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { Bullet } from '../entities/Bullet';
 import { Asteroid } from '../entities/Asteroid';
+import { RescuePod, RESCUE_SCORE, RESCUE_MAX_SPEED, type RescueState } from '../entities/RescuePod';
 import { ROLL_COOLDOWN_MS, Starfury } from '../entities/Starfury';
 import {
   freshTap,
@@ -93,6 +94,9 @@ interface PilotDebugState {
   bullets: number;
   bodyX: number;
   bodyY: number;
+  score: number;
+  rescued: number;
+  rescue: RescueState | null;
 }
 
 declare global {
@@ -110,6 +114,9 @@ export class MainScene extends Phaser.Scene {
   private scoreText!: Phaser.GameObjects.Text;
   private livesText!: Phaser.GameObjects.Text;
   private levelText!: Phaser.GameObjects.Text;
+  private rescueText!: Phaser.GameObjects.Text;
+  private rescuePod: RescuePod | null = null;
+  private rescued = 0;
   private exhaust: Phaser.GameObjects.Image[] = [];
   private retro: Phaser.GameObjects.Image[] = [];
   private engineGlow: Phaser.GameObjects.Image[] = [];
@@ -141,6 +148,8 @@ export class MainScene extends Phaser.Scene {
 
   create(): void {
     this.score = 0;
+    this.rescued = 0;
+    this.rescuePod = null;
     this.lives = START_LIVES;
     this.level = 1;
     this.lastShot = 0;
@@ -185,6 +194,7 @@ export class MainScene extends Phaser.Scene {
     this.scoreText = this.add.text(16, 12, '', { ...style, color: '#ffd23c' }).setDepth(10);
     this.livesText = this.add.text(16, 42, '', { ...style, color: '#9fd8ff' }).setDepth(10);
     this.levelText = this.add.text(GAME_WIDTH - 16, 12, '', { ...style, color: '#9be29b' }).setOrigin(1, 0).setDepth(10);
+    this.rescueText = this.add.text(GAME_WIDTH / 2, 12, '', { ...style, fontSize: '20px', color: '#95eaef' }).setOrigin(0.5, 0).setDepth(10);
     this.updateHud();
 
     this.touch = new TouchControls();
@@ -275,7 +285,10 @@ export class MainScene extends Phaser.Scene {
         gameOver: this.gameOver,
         bullets: this.bullets.length,
         bodyX: body.center.x,
-        bodyY: body.center.y
+        bodyY: body.center.y,
+        score: this.score,
+        rescued: this.rescued,
+        rescue: this.rescuePod?.getState() ?? null
       };
     };
     window.__B5__ = { getState: readState, scene: this as unknown as Phaser.Scene };
@@ -284,6 +297,8 @@ export class MainScene extends Phaser.Scene {
       for (const key of steeringKeys) key.off('down', queueTurn).off('up', queueTurn);
       this.input.off('pointerdown', this.onPointerDown, this);
       this.input.off('pointerup', this.onPointerUp, this);
+      this.rescuePod?.destroy();
+      this.rescuePod = null;
       this.touch.destroy();
       unmountSkin();
       delete window.__B5__;
@@ -360,6 +375,17 @@ export class MainScene extends Phaser.Scene {
     }
 
     this.wrapAround(this.ship, SHIP_WRAP_MARGIN);
+
+    if (this.rescuePod?.update(time, delta, this.ship.x, this.ship.y, body.velocity.length(), this.ship.isRolling)) {
+      this.rescued += 1;
+      this.score += RESCUE_SCORE;
+      this.updateHud();
+      const message = this.add.text(this.rescuePod.x, this.rescuePod.y, '+' + RESCUE_SCORE + ' RESCUED', {
+        fontFamily: '"Courier New", monospace', fontSize: '24px', fontStyle: 'bold', color: '#8af5c2'
+      }).setDepth(11).setOrigin(0.5);
+      this.tweens.add({ targets: message, y: message.y - 36, alpha: 0, duration: 1600, onComplete: () => message.destroy() });
+    }
+    this.updateRescueStatus(body.velocity.length());
 
     if (!this.ship.isRolling && time < this.invulnUntil) {
       this.ship.setAlpha(Math.floor(time / 100) % 2 === 0 ? 0.25 : 1);
@@ -550,6 +576,26 @@ export class MainScene extends Phaser.Scene {
     for (let i = 0; i < count; i++) {
       this.spawnAsteroid('large');
     }
+    this.spawnRescuePod();
+  }
+
+  private spawnRescuePod(): void {
+    this.rescuePod?.destroy();
+    // Choose the most open of several candidate points, away from the ship/HUD.
+    let x = 140;
+    let y = 160;
+    let best = -Infinity;
+    for (let i = 0; i < 32; i++) {
+      const px = Phaser.Math.Between(140, GAME_WIDTH - 140);
+      const py = Phaser.Math.Between(160, GAME_HEIGHT - 150);
+      const shipDist = Math.hypot(px - this.ship.x, py - this.ship.y);
+      const asteroidDist = Math.min(...this.asteroids.map(a => Math.hypot(px - a.x, py - a.y) - ASTEROID_RADIUS[a.size]));
+      const clearance = Math.min(shipDist - 160, asteroidDist);
+      if (clearance > best) { best = clearance; x = px; y = py; }
+    }
+    this.rescuePod = new RescuePod(this, x, y);
+    this.updateHud();
+    this.updateRescueStatus(0);
   }
 
   private spawnAsteroid(size: AsteroidSize, x?: number, y?: number): void {
@@ -631,11 +677,14 @@ export class MainScene extends Phaser.Scene {
     if (this.gameOver || this.ship.isRolling || this.time.now < this.invulnUntil) {
       return;
     }
+    this.rescuePod?.resetDwell();
     this.lives -= 1;
     this.updateHud();
     playFx(this, 'implosion', this.ship.x, this.ship.y, 1, 0, 7);
     if (this.lives <= 0) {
       this.gameOver = true;
+      this.rescuePod?.hide();
+      this.updateRescueStatus(0);
       this.ship.disableBody(true, true);
       this.add
         .text(GAME_WIDTH / 2, GAME_HEIGHT / 2 - 30, 'GAME OVER', {
@@ -662,9 +711,23 @@ export class MainScene extends Phaser.Scene {
     }
   }
 
+  private updateRescueStatus(speed: number): void {
+    const pod = this.rescuePod?.getState();
+    const status = document.getElementById('rescue-status');
+    const progress = document.getElementById('rescue-progress') as HTMLProgressElement | null;
+    const hint = this.gameOver ? 'Game over' : pod?.status === 'rescued' ? 'Capsule safe' :
+      pod?.status === 'slow' ? 'Slow down / stop roll' : pod?.status === 'rescuing' ? 'Hold position' : 'Approach cyan beacon';
+    const label = 'RESCUE ' + this.rescued + ' · ' + hint;
+    if (status && status.textContent !== label) status.textContent = label;
+    if (progress) progress.value = pod?.progress ?? 0;
+    this.rescueText.setText('RESCUED ' + this.rescued + ' · ' +
+      (pod?.status === 'rescued' ? 'CAPSULE SAFE' : 'SLOW NEAR BEACON · ' + Math.round(speed) + ' / ' + RESCUE_MAX_SPEED));
+  }
+
   private updateHud(): void {
     this.scoreText.setText(`SCORE ${this.score}`);
     this.livesText.setText(`LIVES ${this.lives}`);
     this.levelText.setText(`LEVEL ${this.level}`);
+    this.rescueText.setText('RESCUED ' + this.rescued + ' · ' + (this.rescuePod?.getState().status === 'rescued' ? 'CAPSULE SAFE' : 'SLOW NEAR BEACON'));
   }
 }
