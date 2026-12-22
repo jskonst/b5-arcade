@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { Bullet } from '../entities/Bullet';
 import { Asteroid } from '../entities/Asteroid';
 import { RescuePod, RESCUE_SCORE, RESCUE_MAX_SPEED, type RescueState } from '../entities/RescuePod';
+import { PatrolTravel, type GateState } from '../entities/PatrolTravel';
 import { ROLL_COOLDOWN_MS, Starfury } from '../entities/Starfury';
 import {
   freshTap,
@@ -97,6 +98,9 @@ interface PilotDebugState {
   score: number;
   rescued: number;
   rescue: RescueState | null;
+  mode: 'arcade' | 'patrol';
+  sector: number;
+  gate: GateState | null;
 }
 
 declare global {
@@ -117,6 +121,9 @@ export class MainScene extends Phaser.Scene {
   private rescueText!: Phaser.GameObjects.Text;
   private rescuePod: RescuePod | null = null;
   private rescued = 0;
+  private patrol = false;
+  private travel: PatrolTravel | null = null;
+  private starTiles: Phaser.GameObjects.TileSprite[] = [];
   private exhaust: Phaser.GameObjects.Image[] = [];
   private retro: Phaser.GameObjects.Image[] = [];
   private engineGlow: Phaser.GameObjects.Image[] = [];
@@ -150,6 +157,9 @@ export class MainScene extends Phaser.Scene {
     this.score = 0;
     this.rescued = 0;
     this.rescuePod = null;
+    this.travel = null;
+    this.patrol = new URLSearchParams(location.search).get('mode') === 'patrol';
+    this.starTiles = [];
     this.lives = START_LIVES;
     this.level = 1;
     this.lastShot = 0;
@@ -170,11 +180,16 @@ export class MainScene extends Phaser.Scene {
     this.mouseTap.at = -1e9;
     this.lastMouseClick = null;
 
-    this.add.image(GAME_WIDTH / 2, GAME_HEIGHT / 2, STAR_LAYERS[0]).setDepth(0);
-    this.add.image(GAME_WIDTH / 2, GAME_HEIGHT / 2, STAR_LAYERS[1]).setDepth(1);
-    this.add.image(GAME_WIDTH / 2, GAME_HEIGHT / 2, STAR_LAYERS[2]).setDepth(2);
+    if (this.patrol) {
+      this.starTiles = STAR_LAYERS.map((key, i) => this.add.tileSprite(GAME_WIDTH / 2, GAME_HEIGHT / 2,
+        GAME_WIDTH, GAME_HEIGHT, key).setDepth(i).setScrollFactor(0));
+      this.travel = new PatrolTravel(this);
+    } else {
+      STAR_LAYERS.forEach((key, i) => this.add.image(GAME_WIDTH / 2, GAME_HEIGHT / 2, key).setDepth(i));
+    }
 
     this.ship = new Starfury(this, GAME_WIDTH / 2, GAME_HEIGHT / 2);
+    if (this.patrol) this.cameras.main.startFollow(this.ship, true, 0.15, 0.15);
     const unmountSkin = mountSkinControls(skin => this.ship.setHullSkin(skin));
     this.invulnUntil = this.time.now + RESPAWN_INVULN;
     const nozzle = (key: string, depth: number) => this.add.image(0, 0, key)
@@ -191,10 +206,10 @@ export class MainScene extends Phaser.Scene {
       fontSize: '24px',
       fontStyle: 'bold'
     };
-    this.scoreText = this.add.text(16, 12, '', { ...style, color: '#ffd23c' }).setDepth(10);
-    this.livesText = this.add.text(16, 42, '', { ...style, color: '#9fd8ff' }).setDepth(10);
-    this.levelText = this.add.text(GAME_WIDTH - 16, 12, '', { ...style, color: '#9be29b' }).setOrigin(1, 0).setDepth(10);
-    this.rescueText = this.add.text(GAME_WIDTH / 2, 12, '', { ...style, fontSize: '20px', color: '#95eaef' }).setOrigin(0.5, 0).setDepth(10);
+    this.scoreText = this.add.text(16, 12, '', { ...style, color: '#ffd23c' }).setScrollFactor(0).setDepth(10);
+    this.livesText = this.add.text(16, 42, '', { ...style, color: '#9fd8ff' }).setScrollFactor(0).setDepth(10);
+    this.levelText = this.add.text(GAME_WIDTH - 16, 12, '', { ...style, color: '#9be29b' }).setOrigin(1, 0).setScrollFactor(0).setDepth(10);
+    this.rescueText = this.add.text(GAME_WIDTH / 2, 12, '', { ...style, fontSize: '20px', color: '#95eaef' }).setOrigin(0.5, 0).setScrollFactor(0).setDepth(10);
     this.updateHud();
 
     this.touch = new TouchControls();
@@ -213,7 +228,7 @@ export class MainScene extends Phaser.Scene {
         color: '#8ea0b5',
         wordWrap: { width: GAME_WIDTH - 32 }
       })
-      .setDepth(10);
+      .setScrollFactor(0).setDepth(10);
     this.tweens.add({ targets: hintText, alpha: 0, delay: 5400, duration: 700 });
 
     const kb = this.input.keyboard!;
@@ -253,7 +268,7 @@ export class MainScene extends Phaser.Scene {
     const steeringKeys = [this.keys.a, this.keys.d, this.keys.left, this.keys.right];
     // Capture taps even if a press and a release both land between rendered frames.
     const queueTurn = () => {
-      if (this.gameOver || this.ship.isRolling || this.keys.shift.isDown) return;
+      if (this.gameOver || this.travel?.getState().jumping || this.ship.isRolling || this.keys.shift.isDown) return;
       const action = this.turnIntents.step(this.keyboardTurn(), performance.now());
       if (action.roll !== 0) this.bufferedRoll = action.roll;
       this.bufferedNudge += action.nudge;
@@ -288,7 +303,10 @@ export class MainScene extends Phaser.Scene {
         bodyY: body.center.y,
         score: this.score,
         rescued: this.rescued,
-        rescue: this.rescuePod?.getState() ?? null
+        rescue: this.rescuePod?.getState() ?? null,
+        mode: this.patrol ? 'patrol' : 'arcade',
+        sector: this.level,
+        gate: this.travel?.getState() ?? null
       };
     };
     window.__B5__ = { getState: readState, scene: this as unknown as Phaser.Scene };
@@ -299,6 +317,8 @@ export class MainScene extends Phaser.Scene {
       this.input.off('pointerup', this.onPointerUp, this);
       this.rescuePod?.destroy();
       this.rescuePod = null;
+      if (this.travel?.getState().jumping) this.physics.world.resume();
+      this.travel = null;
       this.touch.destroy();
       unmountSkin();
       delete window.__B5__;
@@ -306,11 +326,16 @@ export class MainScene extends Phaser.Scene {
   }
 
   update(time: number, delta: number): void {
+    if (this.travel?.getState().jumping) {
+      this.touch.consumeRoll();
+      if (this.travel.animateJump(time)) this.finishJump(time);
+      return;
+    }
     const dt = delta / 1000;
 
     for (let i = this.bullets.length - 1; i >= 0; i--) {
       const b = this.bullets[i];
-      this.wrapAround(b, 8);
+      if (!this.patrol) this.wrapAround(b, 8);
       b.lifetime -= delta;
       if (b.lifetime <= 0) {
         b.destroy();
@@ -319,7 +344,14 @@ export class MainScene extends Phaser.Scene {
     }
 
     this.asteroids.forEach((a) => {
-      this.wrapAround(a, ASTEROID_RADIUS[a.size]);
+      if (!this.patrol) this.wrapAround(a, ASTEROID_RADIUS[a.size]);
+      else if (Math.hypot(a.x - this.ship.x, a.y - this.ship.y) > 2500) {
+        const angle = Math.random() * Math.PI * 2;
+        const body = a.body as Phaser.Physics.Arcade.Body;
+        const vx = body.velocity.x, vy = body.velocity.y;
+        body.reset(this.ship.x + Math.cos(angle) * 1100, this.ship.y + Math.sin(angle) * 1100);
+        body.setVelocity(vx, vy);
+      }
     });
 
     if (this.gameOver) {
@@ -374,10 +406,15 @@ export class MainScene extends Phaser.Scene {
       this.shoot(time);
     }
 
-    this.wrapAround(this.ship, SHIP_WRAP_MARGIN);
+    if (!this.patrol) this.wrapAround(this.ship, SHIP_WRAP_MARGIN);
+    else this.starTiles.forEach((tile, i) => {
+      tile.tilePositionX = this.cameras.main.scrollX * (i + 1) * 0.22;
+      tile.tilePositionY = this.cameras.main.scrollY * (i + 1) * 0.22;
+    });
 
     if (this.rescuePod?.update(time, delta, this.ship.x, this.ship.y, body.velocity.length(), this.ship.isRolling)) {
       this.rescued += 1;
+      this.travel?.open();
       this.score += RESCUE_SCORE;
       this.updateHud();
       const message = this.add.text(this.rescuePod.x, this.rescuePod.y, '+' + RESCUE_SCORE + ' RESCUED', {
@@ -386,6 +423,10 @@ export class MainScene extends Phaser.Scene {
       this.tweens.add({ targets: message, y: message.y - 36, alpha: 0, duration: 1600, onComplete: () => message.destroy() });
     }
     this.updateRescueStatus(body.velocity.length());
+    if (this.travel?.canEnter(this.ship.x, this.ship.y, this.ship.isRolling)) {
+      this.beginJump(time);
+      return;
+    }
 
     if (!this.ship.isRolling && time < this.invulnUntil) {
       this.ship.setAlpha(Math.floor(time / 100) % 2 === 0 ? 0.25 : 1);
@@ -468,7 +509,7 @@ export class MainScene extends Phaser.Scene {
   }
 
   private requestRoll(time: number, dir: -1 | 1): void {
-    if (this.gameOver || !this.ship.active || this.ship.isRolling || time < this.rollReadyAt) {
+    if (this.gameOver || this.travel?.getState().jumping || !this.ship.active || this.ship.isRolling || time < this.rollReadyAt) {
       return;
     }
     this.turnIntents.suppress();
@@ -479,10 +520,12 @@ export class MainScene extends Phaser.Scene {
   }
 
   private onPointerDown(p: Phaser.Input.Pointer): void {
+    if (this.travel?.getState().jumping) return;
     this.gestureStart.set(p.id, { x: p.x, y: p.y, t: this.time.now });
   }
 
   private onPointerUp(p: Phaser.Input.Pointer): void {
+    if (this.travel?.getState().jumping) return;
     if (this.gameOver) {
       this.restart();
       return;
@@ -504,7 +547,7 @@ export class MainScene extends Phaser.Scene {
       const mouse = this.lastMouseClick;
       if (mouse && Math.hypot(p.x - mouse.x, p.y - mouse.y) > 24) this.mouseTap.dir = 0;
       this.lastMouseClick = {x: p.x, y: p.y};
-      const direction = p.x < this.ship.x ? -1 : 1;
+      const direction = (this.patrol ? p.worldX : p.x) < this.ship.x ? -1 : 1;
       const rolled = pollDoubleTap(this.mouseTap, direction, this.time.now, MOUSE_DOUBLE_CLICK_MS);
       if (rolled !== 0) this.requestRoll(this.time.now, rolled);
       return;
@@ -571,8 +614,9 @@ export class MainScene extends Phaser.Scene {
 
   private spawnLevel(level: number): void {
     this.level = level;
-    this.levelText.setText(`LEVEL ${level}`);
-    const count = 3 + level;
+    this.levelText.setText((this.patrol ? 'SECTOR ' : 'LEVEL ') + level);
+    this.travel?.resetSector(this.ship.x, this.ship.y, level);
+    const count = this.patrol ? Math.min(3 + level, 12) : 3 + level;
     for (let i = 0; i < count; i++) {
       this.spawnAsteroid('large');
     }
@@ -586,8 +630,8 @@ export class MainScene extends Phaser.Scene {
     let y = 160;
     let best = -Infinity;
     for (let i = 0; i < 32; i++) {
-      const px = Phaser.Math.Between(140, GAME_WIDTH - 140);
-      const py = Phaser.Math.Between(160, GAME_HEIGHT - 150);
+      const px = this.patrol ? this.ship.x + Phaser.Math.Between(-800, 800) : Phaser.Math.Between(140, GAME_WIDTH - 140);
+      const py = this.patrol ? this.ship.y + Phaser.Math.Between(-550, 550) : Phaser.Math.Between(160, GAME_HEIGHT - 150);
       const shipDist = Math.hypot(px - this.ship.x, py - this.ship.y);
       const asteroidDist = Math.min(...this.asteroids.map(a => Math.hypot(px - a.x, py - a.y) - ASTEROID_RADIUS[a.size]));
       const clearance = Math.min(shipDist - 160, asteroidDist);
@@ -603,8 +647,8 @@ export class MainScene extends Phaser.Scene {
     let py = y;
     if (px === undefined || py === undefined) {
       for (let tries = 0; tries < 24; tries++) {
-        px = Phaser.Math.Between(40, GAME_WIDTH - 40);
-        py = Phaser.Math.Between(40, GAME_HEIGHT - 40);
+        px = this.patrol ? this.ship.x + Phaser.Math.Between(-850, 850) : Phaser.Math.Between(40, GAME_WIDTH - 40);
+        py = this.patrol ? this.ship.y + Phaser.Math.Between(-600, 600) : Phaser.Math.Between(40, GAME_HEIGHT - 40);
         if (Phaser.Math.Distance.Between(px, py, this.ship.x, this.ship.y) > 260) {
           break;
         }
@@ -639,7 +683,7 @@ export class MainScene extends Phaser.Scene {
       }
     }
     asteroid.destroy();
-    if (this.asteroids.length === 0) {
+    if (!this.patrol && this.asteroids.length === 0) {
       this.time.delayedCall(900, () => {
         if (!this.gameOver && this.scene.isActive('Main')) {
           this.spawnLevel(this.level + 1);
@@ -649,7 +693,7 @@ export class MainScene extends Phaser.Scene {
   }
 
   private onBulletHit(obj1: unknown, obj2: unknown): void {
-    if (this.gameOver) {
+    if (this.gameOver || this.travel?.getState().jumping) {
       return;
     }
     const asteroid = obj1 instanceof Asteroid ? obj1 : obj2 instanceof Asteroid ? obj2 : null;
@@ -674,7 +718,7 @@ export class MainScene extends Phaser.Scene {
   }
 
   private onShipHit(): void {
-    if (this.gameOver || this.ship.isRolling || this.time.now < this.invulnUntil) {
+    if (this.gameOver || this.travel?.getState().jumping || this.ship.isRolling || this.time.now < this.invulnUntil) {
       return;
     }
     this.rescuePod?.resetDwell();
@@ -684,6 +728,7 @@ export class MainScene extends Phaser.Scene {
     if (this.lives <= 0) {
       this.gameOver = true;
       this.rescuePod?.hide();
+      this.travel?.hideNavigation();
       this.updateRescueStatus(0);
       this.ship.disableBody(true, true);
       this.add
@@ -694,6 +739,7 @@ export class MainScene extends Phaser.Scene {
           color: '#ff5a4e'
         })
         .setOrigin(0.5)
+        .setScrollFactor(0)
         .setDepth(11);
       this.add
         .text(GAME_WIDTH / 2, GAME_HEIGHT / 2 + 40, 'TAP OR PRESS ENTER', {
@@ -702,32 +748,73 @@ export class MainScene extends Phaser.Scene {
           color: '#c9d4e3'
         })
         .setOrigin(0.5)
+        .setScrollFactor(0)
         .setDepth(11);
     } else {
       const body = this.ship.body as Phaser.Physics.Arcade.Body;
-      body.reset(GAME_WIDTH / 2, GAME_HEIGHT / 2);
+      if (this.patrol) body.reset(this.ship.x, this.ship.y);
+      else body.reset(GAME_WIDTH / 2, GAME_HEIGHT / 2);
       this.ship.setAcceleration(0, 0);
       this.invulnUntil = this.time.now + RESPAWN_INVULN;
     }
+  }
+
+  private beginJump(time: number): void {
+    if (!this.travel || this.travel.getState().jumping) return;
+    this.travel.startJump(time, this.level + 1);
+    this.physics.world.pause();
+    this.ship.setAcceleration(0, 0);
+    this.ship.setVelocity(0, 0);
+    this.ship.setVisible(false);
+    [...this.exhaust, ...this.retro, ...this.engineGlow, ...this.sideGlow, ...this.sideJet].forEach(g => g.setVisible(false));
+    this.gestureStart.clear();
+    this.turnIntents.reset();
+    this.bufferedRoll = 0;
+    this.bufferedNudge = 0;
+    this.updateRescueStatus(0);
+  }
+
+  private finishJump(time: number): void {
+    if (!this.travel) return;
+    this.asteroids.forEach(a => a.destroy());
+    this.asteroids.length = 0;
+    this.bullets.forEach(b => b.destroy());
+    this.bullets.length = 0;
+    const body = this.ship.body as Phaser.Physics.Arcade.Body;
+    body.reset(GAME_WIDTH / 2, GAME_HEIGHT / 2);
+    this.ship.setAcceleration(0, 0).setVisible(true);
+    this.invulnUntil = time + RESPAWN_INVULN;
+    this.turnIntents.reset();
+    this.gestureStart.clear();
+    this.mouseTap.dir = 0;
+    this.lastMouseClick = null;
+    this.sideTap.dir = 0;
+    this.swipe.dir = 0;
+    this.touch.consumeRoll();
+    this.cameras.main.centerOn(this.ship.x, this.ship.y);
+    this.physics.world.resume();
+    this.spawnLevel(this.travel.destination);
   }
 
   private updateRescueStatus(speed: number): void {
     const pod = this.rescuePod?.getState();
     const status = document.getElementById('rescue-status');
     const progress = document.getElementById('rescue-progress') as HTMLProgressElement | null;
-    const hint = this.gameOver ? 'Game over' : pod?.status === 'rescued' ? 'Capsule safe' :
+    const gate = this.travel?.getState();
+    const nav = this.travel && !this.gameOver && !gate?.jumping ? this.travel.update(this.time.now, this.ship.x, this.ship.y, this.cameras.main, pod ?? null) : '';
+    const hint = this.gameOver ? 'Game over' : gate?.jumping ? 'Hyperspace transit' : gate?.open ? 'Gate open · ' + nav : pod?.status === 'rescued' ? 'Capsule safe' :
       pod?.status === 'slow' ? 'Slow down / stop roll' : pod?.status === 'rescuing' ? 'Hold position' : 'Approach cyan beacon';
-    const label = 'RESCUE ' + this.rescued + ' · ' + hint;
+    const label = (this.patrol ? 'SECTOR ' + this.level + ' · ' : 'RESCUE ' + this.rescued + ' · ') + hint + (this.patrol && nav && !gate?.open ? ' · ' + nav : '');
     if (status && status.textContent !== label) status.textContent = label;
     if (progress) progress.value = pod?.progress ?? 0;
     this.rescueText.setText('RESCUED ' + this.rescued + ' · ' +
-      (pod?.status === 'rescued' ? 'CAPSULE SAFE' : 'SLOW NEAR BEACON · ' + Math.round(speed) + ' / ' + RESCUE_MAX_SPEED));
+      (gate?.open ? 'JUMPGATE OPEN' : pod?.status === 'rescued' ? 'CAPSULE SAFE' : 'SLOW NEAR BEACON · ' + Math.round(speed) + ' / ' + RESCUE_MAX_SPEED));
   }
 
   private updateHud(): void {
     this.scoreText.setText(`SCORE ${this.score}`);
     this.livesText.setText(`LIVES ${this.lives}`);
-    this.levelText.setText(`LEVEL ${this.level}`);
+    this.levelText.setText((this.patrol ? 'SECTOR ' : 'LEVEL ') + this.level);
     this.rescueText.setText('RESCUED ' + this.rescued + ' · ' + (this.rescuePod?.getState().status === 'rescued' ? 'CAPSULE SAFE' : 'SLOW NEAR BEACON'));
   }
 }

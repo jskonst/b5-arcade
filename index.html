@@ -159,6 +159,9 @@
           font-size: 14px;
         }
       }
+      #mode-links { display: flex; padding: 5px 8px; gap: 5px; }
+      #mode-links a { flex: 1; text-align: center; padding: 8px; color: #d7ecff; border: 1px solid #536e84; border-radius: 4px; text-decoration: none; touch-action: manipulation; }
+      #mode-links a[aria-current="page"] { background: #294d60; color: #fff; border-color: #9fd8ff; }
       #rescue-hud { display: none; }
       @media (max-width: 600px) and (orientation: portrait) {
         #rescue-hud {
@@ -199,7 +202,11 @@
       <progress id="rescue-progress" aria-label="Rescue docking progress" max="1" value="0"></progress>
     </div>
     <details id="ship-skin">
-      <summary>Ship skin</summary>
+      <summary>Mode / skin</summary>
+      <nav id="mode-links" aria-label="Game mode">
+        <a id="mode-arcade" href="?mode=arcade">Arcade</a>
+        <a id="mode-patrol" href="?mode=patrol">Patrol</a>
+      </nav>
       <label for="skin-panels">Wing panels <input type="color" id="skin-panels" value="#8998a7"></label>
       <label for="skin-trim">Trim <input type="color" id="skin-trim" value="#cea35e"></label>
       <button type="button" id="skin-reset">Original colors</button>
