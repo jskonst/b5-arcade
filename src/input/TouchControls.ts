@@ -6,6 +6,8 @@ export interface TouchPilot {
   thrust: number;
   strafe: number;
   fire: boolean;
+  aimX: number;
+  aimY: number;
 }
 
 /**
@@ -29,6 +31,7 @@ export class TouchControls {
   private stickPointer: number | null = null;
   private firePointer: number | null = null;
   private sawTouch = false;
+  private readonly vector = new URLSearchParams(location.search).get('pilot') === 'vector';
   private onRestart: (() => void) | null = null;
   private readonly mq = window.matchMedia('(pointer: coarse), (max-width: 900px)');
 
@@ -41,7 +44,7 @@ export class TouchControls {
     this.stick.setAttribute('role', 'slider');
     this.stick.setAttribute(
       'aria-label',
-      'Flight stick. Up thrusts forward, down reverses, left and right turn. Double-flick sideways to barrel roll.'
+      this.vector ? 'Flight stick. Point in the direction you want to fly.' : 'Flight stick. Up thrusts forward, down reverses, left and right turn. Double-flick sideways to barrel roll.'
     );
     const base = document.createElement('div');
     base.className = 'stick-base';
@@ -93,7 +96,9 @@ export class TouchControls {
       turn: held ? this.turn : 0,
       thrust: this.thrust,
       strafe: Math.sign([...this.strafes.values()].reduce((sum, dir) => sum + dir, 0)),
-      fire: this.fire
+      fire: this.fire,
+      aimX: this.turn,
+      aimY: -this.thrust
     };
   }
 
@@ -189,7 +194,7 @@ export class TouchControls {
     this.turn = turn;
     this.thrust = -uy * scaled;
     this.placeKnob(ux * clamped, uy * clamped);
-    const rolled = pollDoubleFlick(this.flick, this.turn, this.thrust, performance.now());
+    const rolled = this.vector ? 0 : pollDoubleFlick(this.flick, this.turn, this.thrust, performance.now());
     if (rolled !== 0) {
       this.roll = rolled;
       this.noTurnUntilCenter = true;

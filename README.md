@@ -114,3 +114,23 @@ Arcade остаётся отдельным режимом с кольцевым 
 Это первый прототип бесконечной последовательности секторов, не постоянная
 процедурная галактика: станции, сохранение посещённых секторов и разные
 типы миссий будут отдельными шагами.
+
+## Experimental 2.5D ship and vector touch stick
+
+Choose **3D test** from Mode / skin (or `?ship=3d`). A lightweight
+decimated derivative of the same CC BY 4.0 Ivanova’s Fury spacecraft by
+ChrisKuhn is rendered using Three.js only in this opt-in mode. Background,
+physics, hitbox, yaw and gameplay are still Phaser 2D; the model
+turns around its true longitudinal axis during barrel rolls. The source
+scene, plinth and lights are excluded, materials simplified for the web,
+hull/trim colours remain adjustable. Nozzle anchors are approximate projected
+points. Fallback to the existing sprite is automatic if WebGL or the model
+is unavailable. The original source Blender file is not bundled.
+Regenerate the derivative with the original authorized BlendSwap file:
+`blender -b --disable-autoexec source.blend --python tools/export_starfury_3d.py -- public/ships/starfury-ivanova-web.glb`.
+
+Choose **Vector stick** (or `?pilot=vector`) to aim in screen/world direction
+instead of using stick axes as turn and throttle. The ship turns first,
+then accelerates along its nose; momentum and keyboard controls stay
+unchanged. Roll/strafe touch buttons remain available. **Classic stick**
+retains the original manual turning and forward/reverse throttle.
