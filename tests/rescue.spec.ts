@@ -18,6 +18,7 @@ async function place(page: Page, dx: number, speed = 0) {
 }
 
 test('rescue requires slow uninterrupted approach and pays once; new wave preserves score', async ({page}) => {
+  test.setTimeout(60_000);
   const errors: string[] = [];
   page.on('pageerror', e => errors.push(e.message));
   await page.goto('?touch=0');
@@ -31,7 +32,8 @@ test('rescue requires slow uninterrupted approach and pays once; new wave preser
   await place(page, 85);
   await expect.poll(async () => (await state(page)).rescue?.progress).toBe(0);
   await place(page, 0);
-  await expect.poll(async () => (await state(page)).rescue?.status).toBe('rescued');
+  // Slow software-rendered CI can take longer to accrue 1.2 s of simulation time.
+  await expect.poll(async () => (await state(page)).rescue?.status, {timeout: 15_000}).toBe('rescued');
   expect((await state(page)).score).toBe(300);
   expect((await state(page)).rescued).toBe(1);
   await page.waitForTimeout(1400);
