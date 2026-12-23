@@ -1,9 +1,10 @@
 import Phaser from 'phaser';
 import { GAME_HEIGHT, GAME_WIDTH } from '../utils/textures';
+import { createGateVortex, JumpVortex, JUMP_DURATION } from './JumpVortex';
+export { JUMP_DURATION } from './JumpVortex';
 
 export interface GateState { x: number; y: number; open: boolean; jumping: boolean }
 export const GATE_RADIUS = 62;
-export const JUMP_DURATION = 1600;
 
 /** Presentation and geometry of the original jumpgate. Progression belongs to MainScene. */
 export class PatrolTravel {
@@ -11,10 +12,12 @@ export class PatrolTravel {
   private readonly gateLabel: Phaser.GameObjects.Text;
   private readonly arrow: Phaser.GameObjects.Graphics;
   private readonly navigation: Phaser.GameObjects.Text;
-  private readonly hyperspace: Phaser.GameObjects.Graphics;
-  private readonly jumpLabel: Phaser.GameObjects.Text;
+  private readonly gateVortex: Phaser.GameObjects.Image;
+  private readonly jump: JumpVortex;
   private pos = { x: 0, y: 0 };
   private opened = false;
+  private openedAt: number | null = null;
+  private readonly reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   private jumpStart: number | null = null;
   private nextSector = 2;
 
@@ -24,8 +27,8 @@ export class PatrolTravel {
     this.gateLabel = scene.add.text(0, 0, '', { ...font, fontSize: '19px', backgroundColor: '#0d0e24', padding: {x: 4, y: 3} }).setOrigin(0.5).setDepth(4);
     this.arrow = scene.add.graphics().setScrollFactor(0).setDepth(10);
     this.navigation = scene.add.text(GAME_WIDTH / 2, 42, '', {...font, fontSize: '18px', color: '#b5e9f6'}).setOrigin(0.5, 0).setScrollFactor(0).setDepth(10);
-    this.hyperspace = scene.add.graphics().setScrollFactor(0).setDepth(15).setVisible(false);
-    this.jumpLabel = scene.add.text(GAME_WIDTH / 2, GAME_HEIGHT / 2 + 88, '', {...font, color: '#e9e0ff', fontSize: '32px'}).setOrigin(0.5).setScrollFactor(0).setDepth(16).setVisible(false);
+    this.gateVortex = createGateVortex(scene);
+    this.jump = new JumpVortex(scene);
   }
 
   getState(): GateState {
@@ -37,9 +40,10 @@ export class PatrolTravel {
     const angle = (sector - 1) * 2.399963;
     this.pos = {x: originX + Math.cos(angle) * 1120, y: originY + Math.sin(angle) * 1120};
     this.opened = false;
+    this.openedAt = null;
     this.jumpStart = null;
-    this.hyperspace.setVisible(false);
-    this.jumpLabel.setVisible(false);
+    this.jump.hide();
+    this.gateVortex.setPosition(this.pos.x, this.pos.y).setVisible(false);
     this.gate.setPosition(this.pos.x, this.pos.y).setVisible(true);
     this.gateLabel.setPosition(this.pos.x, this.pos.y + 92).setVisible(true);
     this.arrow.setVisible(true);
@@ -68,7 +72,7 @@ export class PatrolTravel {
     const direction = directions[(Math.round(bearing / (Math.PI / 4)) + 8) % 8];
     const label = (this.opened ? 'JUMPGATE OPEN' : 'RESCUE BEACON') + ' · ' + direction + ' ' + Math.round(Math.hypot(dx, dy));
     this.navigation.setText(label);
-    this.navigation.setColor(this.opened ? '#f0d7ff' : '#b5e9f6');
+    this.navigation.setColor(this.opened ? '#ffd5a1' : '#b5e9f6');
     const sx = target.x - camera.scrollX;
     const sy = target.y - camera.scrollY;
     if (sx < 68 || sx > GAME_WIDTH - 68 || sy < 100 || sy > GAME_HEIGHT - 68) {
@@ -76,7 +80,7 @@ export class PatrolTravel {
       const py = Math.max(108, Math.min(GAME_HEIGHT - 60, sy));
       const a = Math.atan2(sy - GAME_HEIGHT / 2, sx - GAME_WIDTH / 2);
       const c = Math.cos(a), s = Math.sin(a);
-      this.arrow.fillStyle(this.opened ? 0xd8b4ff : 0x7ce7ef, 0.9);
+      this.arrow.fillStyle(this.opened ? 0xffbb75 : 0x7ce7ef, 0.9);
       this.arrow.fillTriangle(px + 16 * c, py + 16 * s, px - 9 * c - 10 * s, py - 9 * s + 10 * c,
         px - 9 * c + 10 * s, py - 9 * s - 10 * c);
     }
@@ -86,11 +90,17 @@ export class PatrolTravel {
   private drawGate(time: number): void {
     const g = this.gate;
     g.clear();
-    const accent = this.opened ? 0xbb91ff : 0x52667c;
-    g.fillStyle(this.opened ? 0x29184e : 0x131d29, 0.7);
-    g.fillCircle(0, 0, GATE_RADIUS);
-    g.lineStyle(3, accent, 0.9);
-    g.strokeCircle(0, 0, GATE_RADIUS);
+    const accent = this.opened ? 0xffb66c : 0x52667c;
+    if (this.opened && this.openedAt === null) this.openedAt = time;
+    const opening = this.openedAt === null ? 0 : Phaser.Math.Clamp((time - this.openedAt) / 650, 0, 1);
+    const aperture = this.reducedMotion ? 1 : Phaser.Math.Easing.Cubic.Out(opening);
+    this.gateVortex.setVisible(this.opened).setAlpha(opening)
+      .setDisplaySize(170 * (0.15 + 0.85 * aperture), 142 * (0.15 + 0.85 * aperture))
+      .setRotation(this.reducedMotion ? 0 : time / 2600);
+    if (!this.opened) {
+      g.fillStyle(0x131d29, 0.7).fillCircle(0, 0, GATE_RADIUS);
+      g.lineStyle(3, accent, 0.9).strokeCircle(0, 0, GATE_RADIUS);
+    }
     for (let i = 0; i < 3; i++) {
       const a = i * Math.PI * 2 / 3 - Math.PI / 2;
       const c = Math.cos(a), s = Math.sin(a);
@@ -99,50 +109,24 @@ export class PatrolTravel {
       g.fillStyle(accent);
       g.fillCircle(c * 68, s * 68, 5);
     }
-    if (this.opened) {
-      const pulse = 0.5 + 0.5 * Math.sin(time / 500);
-      g.lineStyle(4, 0xd2c0ff, 0.3 + pulse * 0.45);
-      g.strokeCircle(0, 0, 39 + pulse * 8);
-      g.lineStyle(2, 0x77dcff, 0.75);
-      g.beginPath();
-      g.arc(0, 0, 48, time / 650, time / 650 + Math.PI * 1.15);
-      g.strokePath();
-    }
     this.gateLabel.setText(this.opened ? 'JUMPGATE · ENTER' : 'JUMPGATE · LOCKED');
-    this.gateLabel.setColor(this.opened ? '#e2caff' : '#98a9ba');
+    this.gateLabel.setColor(this.opened ? '#ffd5a1' : '#98a9ba');
   }
 
-  startJump(time: number, next: number): void {
+  startJump(time: number, next: number, shipTexture: string): void {
     this.jumpStart = time;
     this.nextSector = next;
     this.arrow.setVisible(false);
     this.navigation.setVisible(false);
-    this.hyperspace.setVisible(true);
-    this.jumpLabel.setVisible(true).setText('HYPERSPACE · SECTOR ' + next);
+    this.jump.start(shipTexture);
     this.animateJump(time);
   }
 
-  /** Calm blue/violet transit; returns true at the end, not until then. */
+  /** Three visual phases; progression and physics remain owned by MainScene. */
   animateJump(time: number): boolean {
     if (this.jumpStart === null) return false;
     const progress = Phaser.Math.Clamp((time - this.jumpStart) / JUMP_DURATION, 0, 1);
-    const g = this.hyperspace;
-    const cx = GAME_WIDTH / 2, cy = GAME_HEIGHT / 2;
-    g.clear();
-    g.fillStyle(0x070b24, 1);
-    g.fillRect(0, 0, GAME_WIDTH, GAME_HEIGHT);
-    for (let i = 0; i < 48; i++) {
-      const a = i * 2.399963;
-      const r = 30 + ((i * 73 + progress * 720) % 680);
-      const length = 30 + progress * 95;
-      g.lineStyle(i % 5 === 0 ? 2 : 1, i % 2 ? 0xa191ff : 0x72b9dd, 0.35);
-      g.lineBetween(cx + Math.cos(a) * r, cy + Math.sin(a) * r,
-        cx + Math.cos(a) * (r + length), cy + Math.sin(a) * (r + length));
-    }
-    g.lineStyle(2, 0xbba4ff, 0.7);
-    g.strokeCircle(cx, cy, 60 + progress * 100);
-    g.fillStyle(0x9bd6ef, 0.75);
-    g.fillRect(cx - 160, cy + 123, 320 * progress, 3);
+    this.jump.draw(progress, this.nextSector);
     return progress >= 1;
   }
 
@@ -150,6 +134,7 @@ export class PatrolTravel {
     this.arrow.setVisible(false);
     this.navigation.setVisible(false);
     this.gate.setVisible(false);
+    this.gateVortex.setVisible(false);
     this.gateLabel.setVisible(false);
   }
 

@@ -39,13 +39,20 @@ test('Patrol has free-flight, locked gates and one hyperspace jump per completed
   const lives = (await state(page)).lives;
   await place(page, 'gate');
   await expect.poll(async () => (await state(page)).gate?.jumping).toBe(true);
+  const phase = () => page.evaluate(() => (window.__B5__!.scene.children.getByName('jump-phase') as unknown as {text: string; visible: boolean}).text);
+  await expect.poll(phase).toBe('JUMP POINT · ENTRY');
   await page.keyboard.down('Space');
   try {
-    await expect.poll(async () => (await state(page)).sector, {timeout: 15_000}).toBe(2);
+    await expect.poll(phase).toBe('HYPERSPACE TRANSIT');
+    await expect.poll(phase).toBe('JUMP POINT · SECTOR 2');
+    expect(await page.evaluate(() => (window.__B5__!.scene as unknown as {bullets: unknown[]}).bullets.length)).toBe(0);
   } finally { await page.keyboard.up('Space'); }
+  await expect.poll(async () => (await state(page)).sector, {timeout: 15_000}).toBe(2);
   const after = await state(page);
   expect(after.gate?.open).toBe(false);
   expect(after.gate?.jumping).toBe(false);
+  expect(await page.evaluate(() => (window.__B5__!.scene.children.getByName('jump-entry') as unknown as {visible:boolean}).visible)).toBe(false);
+  expect(await page.evaluate(() => (window.__B5__!.scene.children.getByName('jump-exit') as unknown as {visible:boolean}).visible)).toBe(false);
   expect(after.rescue?.status).toBe('approach');
   expect(after.rescued).toBe(1);
   expect(after.score).toBe(300);

@@ -27,8 +27,9 @@ test('live mesh rolls smoothly with the same 2D hitbox and fallback', async ({pa
   const a = await state(page);
   const level = await readTexture();
   expect(level.opaque).toBeGreaterThan(3000);
-  await page.keyboard.press('q');
-  await expect.poll(async () => (await state(page)).rolling, {timeout: 10_000}).toBe(true);
+  await page.keyboard.down('q');
+  try { await page.waitForFunction(() => window.__B5__?.getState().rolling, {}, {timeout: 10_000}); }
+  finally { await page.keyboard.up('q'); }
   await page.waitForFunction(() => window.__B5__!.getState().rollProgress > 0.13);
   const turning = await readTexture();
   expect(turning.image).not.toBe(level.image);
