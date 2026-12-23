@@ -775,7 +775,7 @@ export class MainScene extends Phaser.Scene {
 
   private beginJump(time: number): void {
     if (!this.travel || this.travel.getState().jumping) return;
-    this.travel.startJump(time, this.level + 1);
+    this.travel.startJump(time, this.level + 1, this.ship.texture.key);
     this.physics.world.pause();
     this.ship.setAcceleration(0, 0);
     this.ship.setVelocity(0, 0);
