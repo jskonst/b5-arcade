@@ -164,9 +164,14 @@ Appearance settings and HTML controls are in `starfuryAppearance.ts`;
 atlas, while `starfuryPatch.ts` creates the 3D projected decal independently.
 A patch-only change does not recreate the 2D roll atlas or reload the GLB.
 
-The next useful refactoring is incremental, not a rewrite: extract the mounted
-engine-effects synchronization from `MainScene.ts` (which must remain after
-Arcade Physics POST_UPDATE), then extract mission/sector coordination behind
-the existing `PatrolTravel` / `RescuePod` boundaries. Keep motion/hitboxes in
-Phaser and cover small pure state transitions separately from Playwright's
+Mounted engine effects now live in `src/fx/ShipEffects.ts`. It owns the cosmetic
+motion/turn cue state, the image pool, and one POST_UPDATE subscription so
+anchors still follow Arcade Physics' final sprite location. `MainScene` owns
+flight, mission state and collision logic and only sends motion changes
+or hides/resets effects on transitions. The next incremental step is to extract mission/sector
+coordination behind the existing `PatrolTravel` / `RescuePod` boundaries:
+keep spawning and scoring in MainScene initially, then move rescue
+completion, gate lifecycle and mission HUD data behind a small controller.
+The controller should return events, not change physics or input directly.
+Keep motion/hitboxes in Phaser and cover small pure state transitions separately from Playwright's
 end-to-end control and renderer tests.

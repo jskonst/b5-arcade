@@ -4,9 +4,9 @@ const state = (page: Page) => page.evaluate(() => window.__B5__!.getState());
 const visiblePuffs = (page: Page) => page.evaluate(() => {
   const scene = window.__B5__!.scene as unknown as {
     ship: { y: number };
-    sideJet: { visible: boolean; y: number; angle: number; texture: { key: string } }[];
+    shipEffects: {sideJet: { visible: boolean; y: number; angle: number; texture: { key: string } }[]};
   };
-  return scene.sideJet.flatMap(jet => jet.visible ? [{
+  return scene.shipEffects.sideJet.flatMap(jet => jet.visible ? [{
     side: Math.sign(jet.y - scene.ship.y), angle: jet.angle, texture: jet.texture.key,
   }] : []);
 });
@@ -99,15 +99,13 @@ test('larger live ship and short yaw plumes preserve drifting velocity', async (
   const snapshot = () => page.evaluate(() => {
     const scene = window.__B5__!.scene as unknown as {
       ship: {displayWidth:number; displayHeight:number; angle:number; body:{velocity:{x:number;y:number}}};
-      turnJet:{visible:boolean;angle:number}[];
-      sideJet:{visible:boolean}[];
-      exhaust:{visible:boolean}[];
+      shipEffects:{turnJet:{visible:boolean;angle:number}[];sideJet:{visible:boolean}[];exhaust:{visible:boolean}[]};
     };
     return {
       width:scene.ship.displayWidth,height:scene.ship.displayHeight,angle:scene.ship.angle,
       vx:scene.ship.body.velocity.x,vy:scene.ship.body.velocity.y,
-      turning:scene.turnJet.filter(j=>j.visible).map(j=>((j.angle-scene.ship.angle+540)%360)-180),
-      strafe:scene.sideJet.some(j=>j.visible),main:scene.exhaust.some(j=>j.visible)
+      turning:scene.shipEffects.turnJet.filter(j=>j.visible).map(j=>((j.angle-scene.ship.angle+540)%360)-180),
+      strafe:scene.shipEffects.sideJet.some(j=>j.visible),main:scene.shipEffects.exhaust.some(j=>j.visible)
     };
   });
   const initial=await snapshot();
@@ -143,7 +141,7 @@ test('exhaust anchors stay attached to the live ship after thrust and yaw', asyn
     const samples = await page.evaluate(async () => {
       const scene = window.__B5__!.scene as unknown as {
         ship:{x:number;y:number;angle:number;aftBells3d:[number,number][]};
-        exhaust:{visible:boolean;x:number;y:number}[];
+        shipEffects:{exhaust:{visible:boolean;x:number;y:number}[]};
         events:{on(name:string, cb:()=>void):void; off(name:string, cb:()=>void):void};
       };
       return await new Promise<{error:number;count:number}[]>(resolve=>{
@@ -151,7 +149,7 @@ test('exhaust anchors stay attached to the live ship after thrust and yaw', asyn
         const sample=()=>{
           const a=scene.ship.angle*Math.PI/180, c=Math.cos(a), s=Math.sin(a);
           const bells=scene.ship.aftBells3d;
-          const jets=scene.exhaust.filter(j=>j.visible);
+          const jets=scene.shipEffects.exhaust.filter(j=>j.visible);
           if (!jets.length) return;
           let error=0;
           jets.forEach((jet,i)=>{
@@ -176,8 +174,7 @@ test('A/D yaw plumes point forward and aft from opposite pods while Z/C stays un
   const snapshot = () => page.evaluate(() => {
     const scene = window.__B5__!.scene as unknown as {
       ship:{x:number;y:number;angle:number;foreBells3d:[number,number][];aftBells3d:[number,number][];enginePodSpan:number};
-      turnJet:{visible:boolean;x:number;y:number;angle:number}[];
-      sideJet:{visible:boolean;x:number;y:number;angle:number}[];
+      shipEffects:{turnJet:{visible:boolean;x:number;y:number;angle:number}[];sideJet:{visible:boolean;x:number;y:number;angle:number}[]};
     };
     const a=scene.ship.angle*Math.PI/180, c=Math.cos(a), s=Math.sin(a);
     const local=(j:{x:number;y:number;angle:number},index?:number)=>{
@@ -186,7 +183,7 @@ test('A/D yaw plumes point forward and aft from opposite pods while Z/C stays un
       const bank=index===0?scene.ship.foreBells3d:scene.ship.aftBells3d;
       return {x:x/.34+73,y:y/.34+127,angle:((j.angle-scene.ship.angle+540)%360)-180,error:Math.min(...bank.map(([bx,by])=>Math.hypot(x-bx,y-by))),span:scene.ship.enginePodSpan};
     };
-    return {strafe:scene.sideJet.filter(j=>j.visible).map(j=>local(j)),turn:scene.turnJet.filter(j=>j.visible).map(local)};
+    return {strafe:scene.shipEffects.sideJet.filter(j=>j.visible).map(j=>local(j)),turn:scene.shipEffects.turnJet.filter(j=>j.visible).map(local)};
   });
   const assertLongitudinalPair=(points:{x:number;y:number;angle:number;error:number}[], sign:number)=>{
     const [front, aft]=points;
