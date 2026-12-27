@@ -204,7 +204,7 @@ export class MainScene extends Phaser.Scene {
     this.sideGlow = [0, 1].map(() => nozzle(NOZZLE_COLD_KEY, 5.1).setOrigin(0.5));
     this.sideJet = [0, 1].map(() => nozzle(STRAFE_JET_KEY, 4.5));
     this.sideJetSince = [null, null];
-    this.turnJet = [0, 1].map(() => nozzle(STRAFE_JET_KEY, 4.5));
+    this.turnJet = [nozzle(RETRO_KEY, 4.5), nozzle(EXHAUST_KEYS[0], 4.5)];
     this.turnJetUntil = this.turnJetPower = 0;
     this.nozzleState = {thrust: 0, strafe: 0, turn: 0};
     // Arcade Physics copies its latest body displacement to the sprite during
@@ -484,25 +484,6 @@ export class MainScene extends Phaser.Scene {
     const flutter = 0.92 + 0.08 * Math.sin(time / 34);
     const angle = this.ship.angle;
     const thrusting = thrust > 0.08;
-    const lateralBells = this.ship.sideBells3d;
-    // Use the projected banks only for yaw; Z/C translation retains the original jets.
-    // The automatic sprite fallback has its own measured nozzle lips (~80/98, y=8/246).
-    const sideBell = (side: number, bank: 'fore' | 'aft'): [number, number] => {
-      if (lateralBells?.length) {
-        const candidates = lateralBells.filter(([, y]) => y * side > 0);
-        if (candidates.length) {
-          return candidates.reduce((a,b) => bank === 'fore' ? (a[0] > b[0] ? a : b) : (a[0] < b[0] ? a : b));
-        }
-      }
-      if (ivanova) {
-        const pod = ivanovaAftBells(this.ship.ivanovaRollPose)
-          .reduce((a,b) => side * (a[1] - b[1]) > 0 ? a : b);
-        const outer = 24 * Math.abs(Math.cos(this.ship.rollAngle));
-        return [(pod[0] + (bank === 'fore' ? 67 : 49) - STARFURY_PNG_W / 2) * STARFURY_DISPLAY_SCALE,
-          (pod[1] + side * outer - STARFURY_PNG_H / 2) * STARFURY_DISPLAY_SCALE];
-      }
-      return [0, side * span];
-    };
     const bells = this.ship.aftBells3d ?? (ivanova ? ivanovaAftBells(this.ship.ivanovaRollPose).map(([x, y]) => [
       (x - STARFURY_PNG_W / 2) * STARFURY_DISPLAY_SCALE,
       (y - STARFURY_PNG_H / 2) * STARFURY_DISPLAY_SCALE
@@ -547,17 +528,28 @@ export class MainScene extends Phaser.Scene {
         .setVisible(pulse > 0.1).setAlpha(pulse)
         .setScale(phase < 45 ? 1.60 : 1.28, 1.70);
     }
-    // A pair of short lateral exhausts from the actual side nozzles indicates a yaw correction.
-    // These are separate game effects, not additional forward/side acceleration.
+    // Visual yaw cue: opposing longitudinal plumes from opposite pods.
+    // Keep Z/C, main thrust and gameplay motion unchanged.
+    if (Math.abs(turning) <= 0.06) {
+      this.turnJet.forEach(jet => jet.setVisible(false));
+      return;
+    }
+    const forwardBells = this.ship.foreBells3d ?? (ivanova
+      ? ivanovaAftBells(this.ship.ivanovaRollPose).map(([, y]) => [fore, (y - STARFURY_PNG_H / 2) * STARFURY_DISPLAY_SCALE])
+      : [[fore, -span], [fore, span]]);
     for (let i = 0; i < this.turnJet.length; i++) {
-      const foreJet = i === 0;
-      const side = (turning < 0 ? -1 : 1) * (foreJet ? -1 : 1);
-      const [localX, localY] = sideBell(side, foreJet ? 'fore' : 'aft');
+      const forward = i === 0;
+      const side = Math.sign(turning) * (forward ? 1 : -1);
+      const bank = forward ? forwardBells : bells;
+      const bell = bank.find(([, y]) => y * side > 0) ?? [forward ? fore : -aft, side * span];
+      const [localX, localY] = bell;
+      const texture = forward ? RETRO_KEY : EXHAUST_KEYS[Math.floor(time / 60) % EXHAUST_KEYS.length];
+      if (this.turnJet[i].texture.key !== texture) this.turnJet[i].setTexture(texture);
       this.turnJet[i].setPosition(this.ship.x + cos * localX - sin * localY,
         this.ship.y + sin * localX + cos * localY)
-        .setAngle(angle + side * 90).setAlpha(Math.abs(turning))
-        .setScale((1.1 + 0.7 * Math.abs(turning)) * flutter, 1.35)
-        .setVisible(Math.abs(turning) > 0.06);
+        .setAngle(angle + (forward ? 0 : 180)).setAlpha(Math.abs(turning))
+        .setScale((0.65 + 0.45 * Math.abs(turning)) * flutter, forward ? 0.65 : 1.3)
+        .setVisible(true);
     }
   }
 

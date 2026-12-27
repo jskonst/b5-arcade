@@ -139,8 +139,8 @@ untouched, so the ship can visibly drift while facing a new direction.
 Small heading corrections produce a brief pair of maneuver plumes,
 independently of the main exhaust and manual strafe. Engine plumes are positioned
 after the physics step so their origins remain attached even during high-speed
-turns. Yaw plumes use the small side-nozzle lips measured from the GLB,
-projected through the ship camera. Manual Z/C and touch strafe retain the
+turns. Yaw plumes point forward and aft from opposite engine pods,
+using longitudinal bell positions projected through the ship camera. Manual Z/C and touch strafe retain the
 existing lateral translation effects.
 Roll/strafe touch buttons
 and keyboard controls remain available. Legacy ship/pilot URL parameters no

@@ -70,6 +70,18 @@ test('vector touch stick is fixed even for old classic links', async ({browser})
     const points=[{x:stick.x+stick.width/2,y:stick.y+8}];
     await c.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:points});
     try {
+      // Vector-stick yaw (up from the initial right-facing heading) uses the
+      // same opposing longitudinal plumes as A/D, with the opposite banks.
+      await expect.poll(() => p.evaluate(() => {
+        const scene = window.__B5__!.scene as unknown as {
+          ship:{x:number;y:number;angle:number};turnJet:{visible:boolean;x:number;y:number;angle:number}[];
+        };
+        const a=scene.ship.angle*Math.PI/180, c=Math.cos(a), s=Math.sin(a);
+        return scene.turnJet.filter(j=>j.visible).map(j=>({
+          bank:Math.sign(-s*(j.x-scene.ship.x)+c*(j.y-scene.ship.y)),
+          direction:Math.round(Math.cos((j.angle-scene.ship.angle)*Math.PI/180))
+        }));
+      }), {intervals:[15,20,30]}).toEqual([{bank:-1,direction:1},{bank:1,direction:-1}]);
       await expect.poll(async()=> (await state(p)).vy,{timeout:10_000}).toBeLessThan(-25);
       const s=await state(p);
       expect(Math.abs(s.angle+90)).toBeLessThan(12);
