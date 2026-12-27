@@ -64,11 +64,20 @@ npm run dev
 
 ## Скины корабля
 
-Откройте **Ship skin** внизу экрана и выберите отдельно цвет панелей крыльев
-(**Wing panels**) и полос (**Trim**). Настройка хранится в браузере;
-**Original colors** возвращает исходную окраску. Двигатели и подсвеченная
-кабина не тонируются. Палитра наносится поверх оригинального PNG с
-сохранением силуэта, масштаба, прозрачности и коллизий.
+Откройте **Mode / skin** внизу экрана. В 3D доступны цвет панелей крыльев
+(**Wing panels**) и личная эмблема пилота (**Pilot patch**):
+Ivanova (двуглавый орёл), Garibaldi (птица), Sheridan (тигр) или None
+(без эмблемы). Это самостоятельные стилизованные миниатюры по мотивам экранных
+маркировок, не копии их оригинального рисунка. Мотивы описаны в
+[Starship Modeler: Starfury profiles](https://starshipmodeler.com/b5/starfury.htm).
+Эмблема проецируется на реальную поверхность верхней части модели, а не на
+экран; при крене она вращается вместе с корпусом. Настройка хранится в браузере;
+**Reset appearance** возвращает исходные цвета и орла Ивановой.
+
+Если 3D недоступен, автоматически показывается **Trim (2D)** для спрайтовой
+окраски вместо выбора эмблемы: исходный рисунок на 2D-текстуре остаётся
+нетронутым. Выбранная 3D-эмблема и сохранённый ранее цвет Trim не теряются.
+Двигатели, подсвеченная кабина, размеры корабля и коллизии не меняются.
 
 ## Эффекты
 
@@ -127,7 +136,7 @@ ChrisKuhn is rendered using Three.js with twice the previous display size. Backg
 physics, hitbox, yaw and gameplay are still Phaser 2D; the model
 turns around its true longitudinal axis during barrel rolls. The source
 scene, plinth and lights are excluded, materials simplified for the web,
-hull/trim colours remain adjustable. Nozzle anchors are approximate projected
+wing panel colours and dorsal pilot decals remain adjustable (trim is a 2D-only control). Nozzle anchors are approximate projected
 points. Fallback to the existing sprite is automatic if WebGL or the model
 is unavailable. The original source Blender file is not bundled.
 Regenerate the derivative with the original authorized BlendSwap file:
@@ -146,3 +155,18 @@ Roll/strafe touch buttons
 and keyboard controls remain available. Legacy ship/pilot URL parameters no
 longer select old modes. The ship, collision radius and attached effects
 are twice their previous size; the playfield and HUD are unchanged.
+
+### Architecture notes
+
+Phaser owns the simulation, and Three.js only renders the ship into a texture.
+Appearance settings and HTML controls are in `starfuryAppearance.ts`;
+`starfurySkin.ts` and `starfuryRoll.ts` retain the legacy 2D painter and roll
+atlas, while `starfuryPatch.ts` creates the 3D projected decal independently.
+A patch-only change does not recreate the 2D roll atlas or reload the GLB.
+
+The next useful refactoring is incremental, not a rewrite: extract the mounted
+engine-effects synchronization from `MainScene.ts` (which must remain after
+Arcade Physics POST_UPDATE), then extract mission/sector coordination behind
+the existing `PatrolTravel` / `RescuePod` boundaries. Keep motion/hitboxes in
+Phaser and cover small pure state transitions separately from Playwright's
+end-to-end control and renderer tests.
