@@ -1,9 +1,4 @@
-import { TURN_HOLD_MS } from './turnIntents';
-import { freshFlick, pollDoubleFlick } from './gestures';
-
 export interface TouchPilot {
-  turn: number;
-  thrust: number;
   strafe: number;
   fire: boolean;
   aimX: number;
@@ -20,10 +15,7 @@ export class TouchControls {
   private readonly stick: HTMLElement;
   private readonly knob: HTMLElement;
   private readonly fireEl: HTMLElement;
-  private readonly flick = freshFlick();
   private turn = 0;
-  private turnSince = 0;
-  private noTurnUntilCenter = false;
   private readonly strafes = new Map<number, -1 | 1>();
   private thrust = 0;
   private fire = false;
@@ -31,7 +23,6 @@ export class TouchControls {
   private stickPointer: number | null = null;
   private firePointer: number | null = null;
   private sawTouch = false;
-  private readonly vector = new URLSearchParams(location.search).get('pilot') === 'vector';
   private onRestart: (() => void) | null = null;
   private readonly mq = window.matchMedia('(pointer: coarse), (max-width: 900px)');
 
@@ -44,7 +35,7 @@ export class TouchControls {
     this.stick.setAttribute('role', 'slider');
     this.stick.setAttribute(
       'aria-label',
-      this.vector ? 'Flight stick. Point in the direction you want to fly.' : 'Flight stick. Up thrusts forward, down reverses, left and right turn. Double-flick sideways to barrel roll.'
+      'Flight stick. Point in the direction you want to fly.'
     );
     const base = document.createElement('div');
     base.className = 'stick-base';
@@ -67,6 +58,7 @@ export class TouchControls {
     this.stick.addEventListener('pointermove', this.onStickMove);
     this.stick.addEventListener('pointerup', this.onStickUp);
     this.stick.addEventListener('pointercancel', this.onStickUp);
+    this.stick.addEventListener('lostpointercapture', this.onStickUp);
     this.fireEl.addEventListener('pointerdown', this.onFireDown);
     this.fireEl.addEventListener('pointerup', this.onFireUp);
     this.fireEl.addEventListener('pointercancel', this.onFireUp);
@@ -90,11 +82,7 @@ export class TouchControls {
   }
 
   getState(): TouchPilot {
-    const held = !this.noTurnUntilCenter && performance.now() - this.turnSince >= TURN_HOLD_MS;
-    if (held && this.turn) this.flick.dir = 0; // A held turn cannot be the first half of a roll.
     return {
-      turn: held ? this.turn : 0,
-      thrust: this.thrust,
       strafe: Math.sign([...this.strafes.values()].reduce((sum, dir) => sum + dir, 0)),
       fire: this.fire,
       aimX: this.turn,
@@ -159,10 +147,8 @@ export class TouchControls {
     }
     this.stickPointer = null;
     this.turn = 0;
-    this.noTurnUntilCenter = false;
     this.thrust = 0;
     this.placeKnob(0, 0);
-    pollDoubleFlick(this.flick, 0, 0, performance.now());
   };
 
   private applyStick(ev: PointerEvent): void {
@@ -177,28 +163,17 @@ export class TouchControls {
     const mag = Math.hypot(rawX, rawY);
     if (mag < 0.14) {
       this.turn = 0;
-      this.noTurnUntilCenter = false;
       this.thrust = 0;
       this.placeKnob(0, 0);
-      pollDoubleFlick(this.flick, 0, 0, performance.now());
       return;
     }
     const clamped = Math.min(mag, 1);
     const scaled = Math.min(1, (clamped - 0.14) / 0.86);
     const ux = rawX / mag;
     const uy = rawY / mag;
-    const turn = ux * scaled;
-    if (Math.sign(turn) !== Math.sign(this.turn) || Math.abs(this.turn) < 0.28 && Math.abs(turn) >= 0.28) {
-      this.turnSince = performance.now();
-    }
-    this.turn = turn;
+    this.turn = ux * scaled;
     this.thrust = -uy * scaled;
     this.placeKnob(ux * clamped, uy * clamped);
-    const rolled = this.vector ? 0 : pollDoubleFlick(this.flick, this.turn, this.thrust, performance.now());
-    if (rolled !== 0) {
-      this.roll = rolled;
-      this.noTurnUntilCenter = true;
-    }
   }
 
   private placeKnob(nx: number, ny: number): void {

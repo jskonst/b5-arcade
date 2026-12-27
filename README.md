@@ -86,7 +86,7 @@ by **ChrisKuhn**, licensed [CC BY 4.0](https://creativecommons.org/licenses/by/4
 Changes: isolated the ship from the display scene, re-lit and rendered it from a
 near-overhead orthographic angle and 20 roll angles, fitted the renders to the
 game sprite, and added projected masks for wing customization. The source Blender file is not bundled.
-Use `?ship=classic` to compare with the previous sprite.
+This sprite is the automatic fallback when the live 3D model is unavailable.
 
 ## Спасательная миссия
 
@@ -119,11 +119,11 @@ Arcade остаётся отдельным режимом с кольцевым 
 процедурная галактика: станции, сохранение посещённых секторов и разные
 типы миссий будут отдельными шагами.
 
-## Experimental 2.5D ship and vector touch stick
+## 3D ship and vector touch stick
 
-Choose **3D test** from Mode / skin (or `?ship=3d`). A lightweight
+The game always uses the live 3D ship when supported. A lightweight
 decimated derivative of the same CC BY 4.0 Ivanova’s Fury spacecraft by
-ChrisKuhn is rendered using Three.js only in this opt-in mode. Background,
+ChrisKuhn is rendered using Three.js with twice the previous display size. Background,
 physics, hitbox, yaw and gameplay are still Phaser 2D; the model
 turns around its true longitudinal axis during barrel rolls. The source
 scene, plinth and lights are excluded, materials simplified for the web,
@@ -133,8 +133,13 @@ is unavailable. The original source Blender file is not bundled.
 Regenerate the derivative with the original authorized BlendSwap file:
 `blender -b --disable-autoexec source.blend --python tools/export_starfury_3d.py -- public/ships/starfury-ivanova-web.glb`.
 
-Choose **Vector stick** (or `?pilot=vector`) to aim in screen/world direction
-instead of using stick axes as turn and throttle. The ship turns first,
-then accelerates along its nose; momentum and keyboard controls stay
-unchanged. Roll/strafe touch buttons remain available. **Classic stick**
-retains the original manual turning and forward/reverse throttle.
+The touch stick always aims in screen/world direction. The ship turns first,
+then accelerates along its nose; a turn leaves existing world velocity
+untouched, so the ship can visibly drift while facing a new direction.
+Small heading corrections produce a brief pair of maneuver plumes,
+independently of the main exhaust and manual strafe. Engine plumes are positioned
+after the physics step so their origins remain attached even during high-speed
+turns. Roll/strafe touch buttons
+and keyboard controls remain available. Legacy ship/pilot URL parameters no
+longer select old modes. The ship, collision radius and attached effects
+are twice their previous size; the playfield and HUD are unchanged.

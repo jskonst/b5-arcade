@@ -40,25 +40,23 @@ export class Starfury extends Phaser.Physics.Arcade.Sprite {
     body.setCircle(STARFURY_HIT_RADIUS, STARFURY_PNG_W / 2 - STARFURY_HIT_RADIUS, STARFURY_PNG_H / 2 - STARFURY_HIT_RADIUS);
     body.setMaxVelocity(480, 480);
     body.setDrag(24, 24);
-    if (new URLSearchParams(location.search).get('ship') === '3d') {
-      let cancelled = false;
-      scene.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
-        cancelled = true;
-        this.meshRenderer?.dispose();
-        this.meshRenderer = null;
-      });
-      // Keep the existing renderer active until a real mesh texture is ready.
-      void import('../utils/starfury3d').then(async ({Starfury3D, SHIP3D_TEXTURE}) => {
-        const renderer = await Starfury3D.create(scene.textures);
-        if (cancelled || !this.active) { renderer.dispose(); return; }
-        this.meshRenderer = renderer;
-        this.meshTextureKey = SHIP3D_TEXTURE;
-        renderer.setSkin(this.skin);
-        this.applyRoll(this.roll);
-      }).catch(() => {
-        // WebGL unsupported, model unavailable, or context creation failed: preserve sprites.
-      });
-    }
+    let cancelled = false;
+    scene.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      cancelled = true;
+      this.meshRenderer?.dispose();
+      this.meshRenderer = null;
+    });
+    // Keep the existing renderer active until a real mesh texture is ready.
+    void import('../utils/starfury3d').then(async ({Starfury3D, SHIP3D_TEXTURE}) => {
+      const renderer = await Starfury3D.create(scene.textures);
+      if (cancelled || !this.active) { renderer.dispose(); return; }
+      this.meshRenderer = renderer;
+      this.meshTextureKey = SHIP3D_TEXTURE;
+      renderer.setSkin(this.skin);
+      this.applyRoll(this.roll);
+    }).catch(() => {
+      // WebGL unsupported, model unavailable, or context creation failed: preserve sprites.
+    });
   }
 
   /** Set panel/trim colours without tinting engines, canopy or altering the texture dimensions. */
@@ -85,7 +83,7 @@ export class Starfury extends Phaser.Physics.Arcade.Sprite {
     const bells = this.aftBells3d;
     if (bells?.length) return Math.max(...bells.map(b => Math.abs(b[1])));
     return this.rollTexture
-      ? Math.hypot(starfuryPodSpan(this.roll), 6 * Math.sin(this.roll))
+      ? Math.hypot(starfuryPodSpan(this.roll), 12 * Math.sin(this.roll))
       : starfuryPodSpan(this.roll);
   }
 
