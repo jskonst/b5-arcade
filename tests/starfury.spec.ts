@@ -168,3 +168,46 @@ test('exhaust anchors stay attached to the live ship after thrust and yaw', asyn
     expect(samples.every(s=>s.count>=2&&s.error<0.05)).toBe(true);
   } finally {await page.keyboard.up('w');}
 });
+
+test('lateral plumes emerge from the engine-side protrusions, not pod centers', async ({page}) => {
+  test.setTimeout(60_000);
+  await start(page);
+  // Geometry measured on the actual 146×254 live mesh texture: the two
+  // side-nozzle lips are at x≈80–86, y≈21/233, distinct from aft bell y≈37/217.
+  const snapshot = () => page.evaluate(() => {
+    const scene = window.__B5__!.scene as unknown as {
+      ship:{x:number;y:number;angle:number;sideBells3d:[number,number][]};
+      turnJet:{visible:boolean;x:number;y:number;angle:number}[];
+      sideJet:{visible:boolean;x:number;y:number;angle:number}[];
+    };
+    const a=scene.ship.angle*Math.PI/180, c=Math.cos(a), s=Math.sin(a);
+    const local=(j:{x:number;y:number;angle:number})=>{
+      const dx=j.x-scene.ship.x, dy=j.y-scene.ship.y;
+      const x=c*dx+s*dy, y=-s*dx+c*dy;
+      return {x:x/.34+73,y:y/.34+127,error:Math.min(...scene.ship.sideBells3d.map(([bx,by])=>Math.hypot(x-bx,y-by)))};
+    };
+    return {strafe:scene.sideJet.filter(j=>j.visible).map(local),turn:scene.turnJet.filter(j=>j.visible).map(local)};
+  });
+  const assertLip=(p:{x:number;y:number;error:number})=>{
+    expect(p.x).toBeGreaterThan(79);
+    expect(p.x).toBeLessThan(87);
+    expect(Math.abs(p.y-127)).toBeGreaterThan(104);
+    expect(Math.abs(p.y-127)).toBeLessThan(107);
+    expect(p.error).toBeLessThan(.05);
+  };
+  for (const key of ['c','z']) {
+    await page.evaluate(()=>(window.__B5__!.scene as unknown as {ship:{setVelocity(x:number,y:number):void}}).ship.setVelocity(0,0));
+    await page.keyboard.down(key);
+    try {
+      let value=await snapshot();
+      await expect.poll(async()=>{value=await snapshot();return value.strafe.length;},{intervals:[15,20,25]}).toBe(1);
+      assertLip(value.strafe[0]);
+      expect(Math.sign(value.strafe[0].y-127)).toBe(key==='c'?-1:1);
+    } finally {await page.keyboard.up(key);}
+    await expect.poll(async()=> (await snapshot()).strafe.length).toBe(0);
+  }
+  await page.keyboard.press('d',{delay:30});
+  let value=await snapshot();
+  await expect.poll(async()=>{value=await snapshot();return value.turn.length;},{intervals:[15,20,25]}).toBe(2);
+  value.turn.forEach(assertLip);
+});

@@ -484,6 +484,26 @@ export class MainScene extends Phaser.Scene {
     const flutter = 0.92 + 0.08 * Math.sin(time / 34);
     const angle = this.ship.angle;
     const thrusting = thrust > 0.08;
+    const lateralBells = this.ship.sideBells3d;
+    // Match the near bank for translation, or the two projected banks for yaw.
+    // The automatic sprite fallback has its own measured nozzle lips (~80/98, y=8/246).
+    const sideBell = (side: number, bank: 'near' | 'fore' | 'aft'): [number, number] => {
+      if (lateralBells?.length) {
+        const candidates = lateralBells.filter(([, y]) => y * side > 0);
+        if (candidates.length) {
+          if (bank === 'near') return candidates[0];
+          return candidates.reduce((a,b) => bank === 'fore' ? (a[0] > b[0] ? a : b) : (a[0] < b[0] ? a : b));
+        }
+      }
+      if (ivanova) {
+        const pod = ivanovaAftBells(this.ship.ivanovaRollPose)
+          .reduce((a,b) => side * (a[1] - b[1]) > 0 ? a : b);
+        const outer = 24 * Math.abs(Math.cos(this.ship.rollAngle));
+        return [(pod[0] + (bank === 'fore' ? 67 : 49) - STARFURY_PNG_W / 2) * STARFURY_DISPLAY_SCALE,
+          (pod[1] + side * outer - STARFURY_PNG_H / 2) * STARFURY_DISPLAY_SCALE];
+      }
+      return [0, side * span];
+    };
     const bells = this.ship.aftBells3d ?? (ivanova ? ivanovaAftBells(this.ship.ivanovaRollPose).map(([x, y]) => [
       (x - STARFURY_PNG_W / 2) * STARFURY_DISPLAY_SCALE,
       (y - STARFURY_PNG_H / 2) * STARFURY_DISPLAY_SCALE
@@ -522,19 +542,21 @@ export class MainScene extends Phaser.Scene {
       const bell = reversing ? fore : -aft;
       this.engineGlow[i].setPosition(x + cos * bell, y + sin * bell).setAngle(angle)
         .setScale(0.24, 0.40).setAlpha(reversing ? 1 : 0.73).setVisible(!active);
-      this.sideGlow[i].setPosition(x, y).setAngle(angle + side * 90)
-        .setScale(0.20, 0.30).setAlpha(0.65 + pulse * 0.35).setVisible(true);
-      this.sideJet[i].setPosition(x, y).setAngle(angle + side * 90)
+      const [localX, localY] = sideBell(side, 'near');
+      const nozzleX = this.ship.x + cos * localX - sin * localY;
+      const nozzleY = this.ship.y + sin * localX + cos * localY;
+      this.sideGlow[i].setPosition(nozzleX, nozzleY).setAngle(angle + side * 90)
+        .setScale(0.11, 0.16).setAlpha(pulse).setVisible(pulse > 0.1);
+      this.sideJet[i].setPosition(nozzleX, nozzleY).setAngle(angle + side * 90)
         .setVisible(pulse > 0.1).setAlpha(pulse)
         .setScale(phase < 45 ? 1.60 : 1.28, 1.70);
     }
-    // A diagonal pair of short lateral exhausts indicates a yaw correction.
+    // A pair of short lateral exhausts from the actual side nozzles indicates a yaw correction.
     // These are separate game effects, not additional forward/side acceleration.
     for (let i = 0; i < this.turnJet.length; i++) {
       const foreJet = i === 0;
-      const side = Math.sign(turning) * (foreJet ? -1 : 1);
-      const localX = (foreJet ? fore : -aft) * 0.70;
-      const localY = span * side;
+      const side = (turning < 0 ? -1 : 1) * (foreJet ? -1 : 1);
+      const [localX, localY] = sideBell(side, foreJet ? 'fore' : 'aft');
       this.turnJet[i].setPosition(this.ship.x + cos * localX - sin * localY,
         this.ship.y + sin * localX + cos * localY)
         .setAngle(angle + side * 90).setAlpha(Math.abs(turning))
