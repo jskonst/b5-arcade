@@ -105,10 +105,15 @@ export class Starfury3D {
   }
 
   /** Approximate nozzle markers measured relative to the decimated model, projected into game pixels. */
-  aftBells(): [number, number][] {
+  aftBells(): [number, number][] { return this.longitudinalBells(-0.65); }
+
+  /** Front-facing mouths of the pods; the level texture places them near x=104. */
+  foreBells(): [number, number][] { return this.longitudinalBells(0.72); }
+
+  private longitudinalBells(x: number): [number, number][] {
     const points = [];
     for (const y of [-1.40, 1.40]) for (const z of [-0.62, 0.62]) {
-      const pos = this.root.localToWorld(new THREE.Vector3(-0.65, y, z));
+      const pos = this.root.localToWorld(new THREE.Vector3(x, y, z));
       const projected = pos.clone().project(this.camera);
       points.push({x: projected.x * STARFURY_PNG_W / 2 * STARFURY_DISPLAY_SCALE,
         y: -projected.y * STARFURY_PNG_H / 2 * STARFURY_DISPLAY_SCALE, z: projected.z});
@@ -118,27 +123,6 @@ export class Starfury3D {
       if (visible.every(([x,y]) => Math.hypot(x-p.x,y-p.y) > 2.8)) visible.push([p.x,p.y]);
     }
     return visible;
-  }
-
-  /**
-   * Small lateral nozzle lips on the engine pods (not the longitudinal bells).
-   * Measured from the exported GLB: the outer faces are y=±1.6478,
-   * centered near x=.208, z=±.54. The camera's slight X tilt separates
-   * the two banks on each side in the rendered sprite.
-   */
-  sideBells(): [number, number][] {
-    const points = [];
-    for (const y of [-1.6478, 1.6478]) for (const z of [-0.54, 0.54]) {
-      const projected = this.root.localToWorld(new THREE.Vector3(0.208, y, z)).project(this.camera);
-      points.push({
-        x: projected.x * STARFURY_PNG_W / 2 * STARFURY_DISPLAY_SCALE,
-        y: -projected.y * STARFURY_PNG_H / 2 * STARFURY_DISPLAY_SCALE,
-        depth: projected.z
-      });
-    }
-    // Nearest visible bank first. The side is selected in projected screen space,
-    // so rolled poses use the current actual engine protrusions.
-    return points.sort((a, b) => a.depth - b.depth).map(({x,y}) => [x,y]);
   }
 
   private static releaseModel(root: THREE.Object3D): void {

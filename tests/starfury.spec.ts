@@ -121,8 +121,8 @@ test('larger live ship and short yaw plumes preserve drifting velocity', async (
   let turning=await snapshot();
   await expect.poll(async()=> { turning=await snapshot(); return turning.turning.length; }, {intervals:[15,20,25],timeout:5000}).toBe(2);
   expect(turning.angle).toBeCloseTo(12,2);
-  expect(turning.turning[0]).toBeCloseTo(-90,2);
-  expect(turning.turning[1]).toBeCloseTo(90,2);
+  expect(turning.turning[0]).toBeCloseTo(0,2);
+  expect(Math.abs(turning.turning[1])).toBeCloseTo(180,2);
   expect(turning.vx).toBeGreaterThan(60);
   expect(turning.vy).toBeCloseTo(0,3);
   expect(turning.main).toBe(false);
@@ -169,31 +169,37 @@ test('exhaust anchors stay attached to the live ship after thrust and yaw', asyn
   } finally {await page.keyboard.up('w');}
 });
 
-test('A/D yaw plumes use side-nozzle lips while Z/C jets stay unchanged', async ({page}) => {
+test('A/D yaw plumes point forward and aft from opposite pods while Z/C stays unchanged', async ({page}) => {
   test.setTimeout(60_000);
   await start(page);
-  // Geometry measured on the actual 146×254 live mesh texture: the two
-  // side-nozzle lips are at x≈80–86, y≈21/233, distinct from aft bell y≈37/217.
+  // The actual 146×254 live texture has front bells near x=104, aft near x=39.
   const snapshot = () => page.evaluate(() => {
     const scene = window.__B5__!.scene as unknown as {
-      ship:{x:number;y:number;angle:number;sideBells3d:[number,number][];enginePodSpan:number};
+      ship:{x:number;y:number;angle:number;foreBells3d:[number,number][];aftBells3d:[number,number][];enginePodSpan:number};
       turnJet:{visible:boolean;x:number;y:number;angle:number}[];
       sideJet:{visible:boolean;x:number;y:number;angle:number}[];
     };
     const a=scene.ship.angle*Math.PI/180, c=Math.cos(a), s=Math.sin(a);
-    const local=(j:{x:number;y:number;angle:number})=>{
+    const local=(j:{x:number;y:number;angle:number},index?:number)=>{
       const dx=j.x-scene.ship.x, dy=j.y-scene.ship.y;
       const x=c*dx+s*dy, y=-s*dx+c*dy;
-      return {x:x/.34+73,y:y/.34+127,error:Math.min(...scene.ship.sideBells3d.map(([bx,by])=>Math.hypot(x-bx,y-by))),span:scene.ship.enginePodSpan};
+      const bank=index===0?scene.ship.foreBells3d:scene.ship.aftBells3d;
+      return {x:x/.34+73,y:y/.34+127,angle:((j.angle-scene.ship.angle+540)%360)-180,error:Math.min(...bank.map(([bx,by])=>Math.hypot(x-bx,y-by))),span:scene.ship.enginePodSpan};
     };
-    return {strafe:scene.sideJet.filter(j=>j.visible).map(local),turn:scene.turnJet.filter(j=>j.visible).map(local)};
+    return {strafe:scene.sideJet.filter(j=>j.visible).map(j=>local(j)),turn:scene.turnJet.filter(j=>j.visible).map(local)};
   });
-  const assertLip=(p:{x:number;y:number;error:number})=>{
-    expect(p.x).toBeGreaterThan(79);
-    expect(p.x).toBeLessThan(87);
-    expect(Math.abs(p.y-127)).toBeGreaterThan(104);
-    expect(Math.abs(p.y-127)).toBeLessThan(107);
-    expect(p.error).toBeLessThan(.05);
+  const assertLongitudinalPair=(points:{x:number;y:number;angle:number;error:number}[], sign:number)=>{
+    const [front, aft]=points;
+    expect(front.x).toBeGreaterThan(99);
+    expect(front.x).toBeLessThan(112);
+    expect(aft.x).toBeGreaterThan(30);
+    expect(aft.x).toBeLessThan(50);
+    expect(Math.sign(front.y-127)).toBe(sign);
+    expect(Math.sign(aft.y-127)).toBe(-sign);
+    expect(front.angle).toBeCloseTo(0,5);
+    expect(Math.abs(aft.angle)).toBeCloseTo(180,5);
+    expect(front.error).toBeLessThan(.05);
+    expect(aft.error).toBeLessThan(.05);
   };
   for (const key of ['c','z']) {
     await page.evaluate(()=>(window.__B5__!.scene as unknown as {ship:{setVelocity(x:number,y:number):void}}).ship.setVelocity(0,0));
@@ -213,7 +219,7 @@ test('A/D yaw plumes use side-nozzle lips while Z/C jets stay unchanged', async 
     await page.keyboard.press(key,{delay:30});
     let value=await snapshot();
     await expect.poll(async()=>{value=await snapshot();return value.turn.length;},{intervals:[15,20,25]}).toBe(2);
-    value.turn.forEach(assertLip);
+    assertLongitudinalPair(value.turn,key==='d'?1:-1);
     await expect.poll(async()=> (await snapshot()).turn.length).toBe(0);
   }
 });
