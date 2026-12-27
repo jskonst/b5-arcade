@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { STARFURY_PNG_H, STARFURY_PNG_W } from './starfuryModel';
-import { type HullSkin, rgb } from './starfurySkin';
+import { rgb } from './starfurySkin';
+import type { HullSkin } from './starfuryAppearance';
 
 export const IVANOVA_ROLL_KEY = 'starfury-ivanova-roll';
 export const IVANOVA_ROLL_MASK_KEY = 'starfury-ivanova-roll-mask';

@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { ivanovaRollFrame, paintIvanovaRoll } from '../utils/starfuryRoll';
-import { DEFAULT_HULL_SKIN, hasIvanovaSkin, HullSkin, paintStarfury } from '../utils/starfurySkin';
+import { hasIvanovaSkin, paintStarfury } from '../utils/starfurySkin';
+import { DEFAULT_HULL_SKIN, type AppearanceRenderer, type HullSkin } from '../utils/starfuryAppearance';
 import type { Starfury3D } from '../utils/starfury3d';
 import {
   STARFURY_DISPLAY_SCALE,
@@ -27,6 +28,8 @@ export class Starfury extends Phaser.Physics.Arcade.Sprite {
   usesIvanovaSprite = false;
   private meshRenderer: Starfury3D | null = null;
   private meshTextureKey: string | null = null;
+  private appearanceRenderer: AppearanceRenderer = 'loading';
+  private fallbackReady = false;
   private skin: HullSkin = {...DEFAULT_HULL_SKIN};
 
   constructor(scene: Phaser.Scene, x: number, y: number) {
@@ -56,17 +59,23 @@ export class Starfury extends Phaser.Physics.Arcade.Sprite {
       this.applyRoll(this.roll);
     }).catch(() => {
       // WebGL unsupported, model unavailable, or context creation failed: preserve sprites.
+      if (!cancelled) this.changeAppearanceRenderer('2d');
     });
   }
 
-  /** Set panel/trim colours without tinting engines, canopy or altering the texture dimensions. */
+  /** Update cosmetics without tinting the engines or changing the texture dimensions. */
   setHullSkin(skin: HullSkin): this {
+    const repaint = !this.fallbackReady || skin.panels !== this.skin.panels || skin.trim !== this.skin.trim;
     this.skin = {...skin};
     this.meshRenderer?.setSkin(skin);
-    const textures = this.scene.textures;
-    this.levelTexture = paintStarfury(textures, skin);
-    this.usesIvanovaSprite = hasIvanovaSkin(textures);
-    this.rollTexture = this.usesIvanovaSprite ? paintIvanovaRoll(textures, skin) : null;
+    // A patch change updates one 3D canvas texture, not the legacy roll atlas.
+    if (repaint) {
+      const textures = this.scene.textures;
+      this.levelTexture = paintStarfury(textures, skin);
+      this.usesIvanovaSprite = hasIvanovaSkin(textures);
+      this.rollTexture = this.usesIvanovaSprite ? paintIvanovaRoll(textures, skin) : null;
+      this.fallbackReady = true;
+    }
     this.applyRoll(this.roll);
     return this;
   }
@@ -96,14 +105,22 @@ export class Starfury extends Phaser.Physics.Arcade.Sprite {
       ? this.meshRenderer.foreBells() : null;
   }
 
+  private changeAppearanceRenderer(mode: AppearanceRenderer): void {
+    if(this.appearanceRenderer===mode)return;
+    this.appearanceRenderer=mode;
+    this.emit('appearance-renderer',mode);
+  }
+
   /** Animate genuine bank angles, or squash the classic sprite if the sheet is unavailable. */
   private applyRoll(roll: number): void {
     this.roll = roll;
     if (this.meshRenderer && this.meshTextureKey && this.meshRenderer.render(roll)) {
       this.setScale(STARFURY_DISPLAY_SCALE);
       if (this.texture.key !== this.meshTextureKey) this.setTexture(this.meshTextureKey);
+      this.changeAppearanceRenderer('3d');
       return;
     }
+    if (this.meshRenderer?.failed) this.changeAppearanceRenderer('2d');
     const frame = this.ivanovaRollPose;
     if (frame && this.rollTexture) {
       this.setScale(STARFURY_DISPLAY_SCALE);

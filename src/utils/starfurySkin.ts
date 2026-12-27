@@ -1,14 +1,12 @@
 import Phaser from 'phaser';
 import { STARFURY_PNG_H, STARFURY_PNG_KEY, STARFURY_PNG_W } from './starfuryModel';
 
-export type HullSkin = { panels: string | null; trim: string | null };
+import type { HullSkin } from './starfuryAppearance';
 type Point = [number, number];
 type RGB = [number, number, number];
 
 const TEXTURE = 'starfury-painted';
 export const IVANOVA_TEXTURE_KEY = 'starfury-ivanova';
-const PREFERENCE = 'b5-arcade.skin.v1';
-export const DEFAULT_HULL_SKIN: HullSkin = { panels: null, trim: null };
 const COLOR = /^#[0-9a-f]{6}$/i;
 
 // All coordinates are sampled inside the original 146x254 PNG, nose to the right.
@@ -157,49 +155,3 @@ export function paintStarfury(textures: Phaser.Textures.TextureManager, skin: Hu
   return TEXTURE;
 }
 
-function readSkin(): HullSkin {
-  try {
-    const saved=JSON.parse(localStorage.getItem(PREFERENCE) ?? 'null');
-    return {panels:safeColor(saved?.panels),trim:safeColor(saved?.trim)};
-  } catch {
-    return {...DEFAULT_HULL_SKIN};
-  }
-}
-
-/** Hook up optional HTML controls; called by MainScene and disposed on its shutdown. */
-export function mountSkinControls(apply: (skin: HullSkin) => void): () => void {
-  const panel=document.querySelector<HTMLDetailsElement>('#ship-skin');
-  const panels=document.querySelector<HTMLInputElement>('#skin-panels');
-  const trim=document.querySelector<HTMLInputElement>('#skin-trim');
-  const reset=document.querySelector<HTMLButtonElement>('#skin-reset');
-  let skin=readSkin();
-  apply(skin);
-  if (!panel || !panels || !trim || !reset) return () => {};
-  const listeners=new AbortController();
-  const options={signal:listeners.signal};
-
-  function updateInputs(): void {
-    if (panels) panels.value=skin.panels ?? '#8998a7';
-    if (trim) trim.value=skin.trim ?? '#cea35e';
-  }
-  function change(next: HullSkin): void {
-    skin=next;
-    apply(skin);
-    try { localStorage.setItem(PREFERENCE,JSON.stringify(skin)); } catch {}
-  }
-  updateInputs();
-  panels.addEventListener('change',()=>change({...skin,panels:safeColor(panels.value)}),options);
-  trim.addEventListener('change',()=>change({...skin,trim:safeColor(trim.value)}),options);
-  reset.addEventListener('click',()=>{change({...DEFAULT_HULL_SKIN});updateInputs();},options);
-  for (const event of ['keydown','keyup'] as const) {
-    panel.addEventListener(event,e=>{
-      // Closing the chooser leaves its summary focused; W/E/arrows should
-      // return to the game, while Enter/Space still operate the summary itself.
-      if (panel.open || e.key===' ' || e.key==='Enter') e.stopPropagation();
-    },options);
-  }
-  for (const event of ['pointerdown','pointerup']) {
-    panel.addEventListener(event,e=>e.stopPropagation(),options);
-  }
-  return () => listeners.abort();
-}

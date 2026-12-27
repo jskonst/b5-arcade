@@ -15,7 +15,7 @@ import {
 } from '../input/gestures';
 import { playFx } from '../fx/pixelfx';
 import { ivanovaAftBells } from '../utils/starfuryRoll';
-import { mountSkinControls } from '../utils/starfurySkin';
+import { mountSkinControls } from '../utils/starfuryAppearance';
 import { TouchControls } from '../input/TouchControls';
 import { TurnIntents } from '../input/turnIntents';
 import {
@@ -194,7 +194,8 @@ export class MainScene extends Phaser.Scene {
 
     this.ship = new Starfury(this, GAME_WIDTH / 2, GAME_HEIGHT / 2);
     if (this.patrol) this.cameras.main.startFollow(this.ship, true, 0.15, 0.15);
-    const unmountSkin = mountSkinControls(skin => this.ship.setHullSkin(skin));
+    const skinControls = mountSkinControls(skin => this.ship.setHullSkin(skin));
+    this.ship.on('appearance-renderer',skinControls.setRenderer);
     this.invulnUntil = this.time.now + RESPAWN_INVULN;
     const nozzle = (key: string, depth: number) => this.add.image(0, 0, key)
       .setOrigin(0, 0.5).setDepth(depth).setVisible(false);
@@ -331,7 +332,8 @@ export class MainScene extends Phaser.Scene {
       if (this.travel?.getState().jumping) this.physics.world.resume();
       this.travel = null;
       this.touch.destroy();
-      unmountSkin();
+      skinControls.dispose();
+      this.ship.off('appearance-renderer',skinControls.setRenderer);
       delete window.__B5__;
     });
   }

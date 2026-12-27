@@ -146,6 +146,9 @@
       #ship-skin summary { cursor: pointer; min-height: 28px; touch-action: manipulation; }
       #ship-skin label { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
       #ship-skin input { width: 35px; height: 28px; padding: 0; background: transparent; border: 0; cursor: pointer; }
+      #ship-skin [hidden] { display: none !important; }
+      #ship-skin select { min-height: 34px; color: inherit; background: #202e40; border: 1px solid #738aa0; border-radius: 4px; font: inherit; max-width: 190px; }
+      #skin-fallback-note { margin: 3px 9px 5px; max-width: 230px; color: #a7bacc; font-size: 12px; }
       #ship-skin button { margin: 3px 9px 8px; color: inherit; background: #202e40; border: 1px solid #738aa0; border-radius: 4px; cursor: pointer; font: inherit; }
       @media (max-width: 600px) {
         #touch-ui .stick-zone {
@@ -188,6 +191,7 @@
           box-sizing: border-box;
           min-height: 44px;
         }
+        #ship-skin[open] select { min-height: 44px; }
         #ship-skin[open] input {
           min-width: 44px;
           min-height: 44px;
@@ -208,8 +212,17 @@
         <a id="mode-patrol" href="?mode=patrol">Patrol</a>
       </nav>
       <label for="skin-panels">Wing panels <input type="color" id="skin-panels" value="#8998a7"></label>
-      <label for="skin-trim">Trim <input type="color" id="skin-trim" value="#cea35e"></label>
-      <button type="button" id="skin-reset">Original colors</button>
+      <label for="skin-trim" id="skin-trim-row" hidden>Trim (2D) <input type="color" id="skin-trim" value="#cea35e" disabled></label>
+      <label for="skin-patch" id="skin-patch-row">Pilot patch
+        <select id="skin-patch">
+          <option value="ivanova">Ivanova · Eagle</option>
+          <option value="garibaldi">Garibaldi · Bird</option>
+          <option value="sheridan">Sheridan · Tiger</option>
+          <option value="none">None</option>
+        </select>
+      </label>
+      <p id="skin-fallback-note" hidden>2D fallback: original Ivanova art; 3D patch selection is saved.</p>
+      <button type="button" id="skin-reset">Reset appearance</button>
     </details>
     <script type="module" src="/src/main.ts"></script>
   </body>

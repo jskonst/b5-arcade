@@ -2,7 +2,8 @@ import type Phaser from 'phaser';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { STARFURY_DISPLAY_SCALE, STARFURY_PNG_W, STARFURY_PNG_H } from './starfuryModel';
-import type { HullSkin } from './starfurySkin';
+import type { HullSkin } from './starfuryAppearance';
+import { StarfuryPatch } from './starfuryPatch';
 
 export const SHIP3D_TEXTURE = 'starfury-live-3d';
 
@@ -12,6 +13,7 @@ export class Starfury3D {
   private readonly camera = new THREE.OrthographicCamera(-1.53, 1.53, 1.98, -1.98, 0.1, 50);
   private readonly root = new THREE.Group();
   private readonly defaults = new Map<THREE.MeshStandardMaterial, THREE.Color>();
+  private readonly patch: StarfuryPatch;
   private broken = false;
   private disposed = false;
   private lastRoll = Number.NaN;
@@ -42,6 +44,7 @@ export class Starfury3D {
         }
       }
     });
+    this.patch = new StarfuryPatch(model);
     this.renderer.domElement.addEventListener('webglcontextlost', this.onLoss);
   }
 
@@ -76,11 +79,11 @@ export class Starfury3D {
 
   setSkin(skin: HullSkin): void {
     this.defaults.forEach((base, material) => {
-      const color = /^web_Grey_Paint/.test(material.name) ? skin.panels :
-        /^web_Fury_Dark_Trim/.test(material.name) ? skin.trim : null;
+      const color = /^web_Grey_Paint/.test(material.name) ? skin.panels : null;
       if (color && /^#[0-9a-f]{6}$/i.test(color)) material.color.set(color);
       else material.color.copy(base);
     });
+    this.patch.set(skin.patch);
     this.lastRoll = Number.NaN;
   }
 
@@ -140,6 +143,7 @@ export class Starfury3D {
     if (this.disposed) return;
     this.disposed = true;
     this.renderer.domElement.removeEventListener('webglcontextlost', this.onLoss);
+    this.patch.dispose();
     Starfury3D.releaseModel(this.root);
     this.renderer.dispose();
     this.renderer.forceContextLoss();
