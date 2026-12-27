@@ -46,12 +46,12 @@ const STRAFE_SPEED_LIMIT = 85;
 const STRAFE_PUFF_INTERVAL = 190;
 const MOUSE_DOUBLE_CLICK_MS = 360;
 /** Ivanova texture opens at x=31 (aft) / x=121 (fore), measured relative to sprite centre x=73. */
-const IVANOVA_AFT_NOZZLE = 7.1;
-const IVANOVA_FORE_NOZZLE = 8.2;
+const IVANOVA_AFT_NOZZLE = (73 - 31) * STARFURY_DISPLAY_SCALE;
+const IVANOVA_FORE_NOZZLE = (121 - 73) * STARFURY_DISPLAY_SCALE;
 const BULLET_SPEED = 620;
 const FIRE_INTERVAL = 250;
 /** Two guns under the cowling: lateral offset of each muzzle from the centreline (px, display). */
-const GUN_LATERAL = 6;
+const GUN_LATERAL = 12;
 const RESPAWN_INVULN = 2000;
 const START_LIVES = 3;
 const SHIP_WRAP_MARGIN = 64;
@@ -122,7 +122,6 @@ export class MainScene extends Phaser.Scene {
   private rescuePod: RescuePod | null = null;
   private rescued = 0;
   private patrol = false;
-  private vectorPilot = false;
   private travel: PatrolTravel | null = null;
   private starTiles: Phaser.GameObjects.TileSprite[] = [];
   private exhaust: Phaser.GameObjects.Image[] = [];
@@ -130,6 +129,10 @@ export class MainScene extends Phaser.Scene {
   private engineGlow: Phaser.GameObjects.Image[] = [];
   private sideGlow: Phaser.GameObjects.Image[] = [];
   private sideJet: Phaser.GameObjects.Image[] = [];
+  private turnJet: Phaser.GameObjects.Image[] = [];
+  private turnJetUntil = 0;
+  private turnJetPower = 0;
+  private nozzleState = {thrust: 0, strafe: 0, turn: 0};
   private sideJetSince: (number | null)[] = [null, null];
   private keys!: Keys;
   private touch!: TouchControls;
@@ -160,7 +163,6 @@ export class MainScene extends Phaser.Scene {
     this.rescuePod = null;
     this.travel = null;
     this.patrol = new URLSearchParams(location.search).get('mode') === 'patrol';
-    this.vectorPilot = new URLSearchParams(location.search).get('pilot') === 'vector';
     this.starTiles = [];
     this.lives = START_LIVES;
     this.level = 1;
@@ -202,6 +204,12 @@ export class MainScene extends Phaser.Scene {
     this.sideGlow = [0, 1].map(() => nozzle(NOZZLE_COLD_KEY, 5.1).setOrigin(0.5));
     this.sideJet = [0, 1].map(() => nozzle(STRAFE_JET_KEY, 4.5));
     this.sideJetSince = [null, null];
+    this.turnJet = [0, 1].map(() => nozzle(STRAFE_JET_KEY, 4.5));
+    this.turnJetUntil = this.turnJetPower = 0;
+    this.nozzleState = {thrust: 0, strafe: 0, turn: 0};
+    // Arcade Physics copies its latest body displacement to the sprite during
+    // POST_UPDATE. Render mounted effects only after that copy, not a frame behind.
+    this.events.on(Phaser.Scenes.Events.POST_UPDATE, this.syncNozzles, this);
 
     const style: Phaser.Types.GameObjects.Text.TextStyle = {
       fontFamily: '"Courier New", monospace',
@@ -221,7 +229,7 @@ export class MainScene extends Phaser.Scene {
       }
     });
     const hint = this.touch.visible
-      ? this.vectorPilot ? 'STICK POINTS TO FLIGHT DIRECTION  ·  ↞↠ STRAFE  ·  ⟲⟳ ROLLS' : 'STICK TURNS  ·  ↞↠ STRAFE  ·  ⟲⟳ ROLLS  ·  FIRE SHOOTS'
+      ? 'STICK POINTS TO FLIGHT DIRECTION  ·  ↞↠ STRAFE  ·  ⟲⟳ ROLLS'
       : 'WASD / ARROWS MOVE  ·  Z/C STRAFE  ·  Q/E OR DOUBLE-CLICK ROLLS  ·  SPACE FIRES';
     const hintText = this.add
       .text(16, 74, hint, {
@@ -314,6 +322,7 @@ export class MainScene extends Phaser.Scene {
     window.__B5__ = { getState: readState, scene: this as unknown as Phaser.Scene };
 
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      this.events.off(Phaser.Scenes.Events.POST_UPDATE, this.syncNozzles, this);
       for (const key of steeringKeys) key.off('down', queueTurn).off('up', queueTurn);
       this.input.off('pointerdown', this.onPointerDown, this);
       this.input.off('pointerup', this.onPointerUp, this);
@@ -362,6 +371,7 @@ export class MainScene extends Phaser.Scene {
       this.engineGlow.forEach((g) => g.setVisible(false));
       this.sideGlow.forEach((g) => g.setVisible(false));
       this.sideJet.forEach((g) => g.setVisible(false));
+      this.turnJet.forEach((g) => g.setVisible(false));
       if (Phaser.Input.Keyboard.JustDown(this.keys.enter)) {
         this.restart();
       }
@@ -379,9 +389,9 @@ export class MainScene extends Phaser.Scene {
       (this.keys.up.isDown || this.keys.w.isDown ? 1 : 0) +
       (this.keys.down.isDown || this.keys.s.isDown ? -1 : 0);
     const aimStrength = Math.min(1, Math.hypot(touch.aimX, touch.aimY));
-    const vectorActive = this.vectorPilot && aimStrength > 0.08 && keyThrust === 0 && this.keyboardTurn() === 0;
+    const vectorActive = aimStrength > 0.08 && keyThrust === 0 && this.keyboardTurn() === 0;
     const aimAngle = Phaser.Math.RadToDeg(Math.atan2(touch.aimY, touch.aimX));
-    let thrust = this.vectorPilot ? keyThrust : Phaser.Math.Clamp(keyThrust + touch.thrust, -1, 1);
+    let thrust = keyThrust;
     const strafe = Phaser.Math.Clamp(Number(this.keys.c.isDown) - Number(this.keys.z.isDown) + touch.strafe, -1, 1);
 
     // Keep heading and momentum under pilot control. The roll only changes the render.
@@ -393,6 +403,7 @@ export class MainScene extends Phaser.Scene {
     this.bufferedNudge = 0;
     if (roll !== 0) this.requestRoll(time, roll);
     this.ship.updateRoll(time);
+    const previousHeading = this.ship.angle;
     if (!this.ship.isRolling && roll === 0) {
       if (vectorActive) {
         const headingError = Phaser.Math.Angle.WrapDegrees(aimAngle - this.ship.angle);
@@ -402,9 +413,18 @@ export class MainScene extends Phaser.Scene {
         // A new stick direction turns the nose before accelerating. No sideways teleport or auto-brake.
         thrust = remaining < 12 ? aimStrength * Math.cos(Phaser.Math.DegToRad(remaining)) : 0;
       } else {
-        this.ship.angle += nudge + Phaser.Math.Clamp(action.turn + (this.vectorPilot ? 0 : touch.turn), -1, 1) * SHIP_TURN * dt;
+        this.ship.angle += nudge + action.turn * SHIP_TURN * dt;
       }
     }
+    // Yaw does not rotate existing velocity. A brief maneuver plume shows
+    // the turn independently of forward thrust and manual strafe.
+    const yaw = Phaser.Math.Angle.WrapDegrees(this.ship.angle - previousHeading);
+    if (Math.abs(yaw) > 0.01 && dt > 0) {
+      this.turnJetPower = Math.sign(yaw) * Phaser.Math.Clamp(Math.abs(yaw) / (SHIP_TURN * dt), 0.2, 1);
+      this.turnJetUntil = time + 115;
+    }
+    const turnPower = this.ship.isRolling || time >= this.turnJetUntil ? 0 :
+      this.turnJetPower * Phaser.Math.Clamp((this.turnJetUntil - time) / 115, 0, 1);
     const rad = Phaser.Math.DegToRad(this.ship.angle);
     const cos = Math.cos(rad);
     const sin = Math.sin(rad);
@@ -414,7 +434,7 @@ export class MainScene extends Phaser.Scene {
     const sideAcceleration = STRAFE_THRUST * strafe * sideCapacity;
     this.ship.setAcceleration(cos * SHIP_THRUST * thrust - sin * sideAcceleration,
       sin * SHIP_THRUST * thrust + cos * sideAcceleration);
-    this.drawNozzles(cos, sin, thrust, sideAcceleration / STRAFE_THRUST, time);
+    this.nozzleState = {thrust, strafe: sideAcceleration / STRAFE_THRUST, turn: turnPower};
 
     if ((this.keys.space.isDown || touch.fire) && time - this.lastShot >= FIRE_INTERVAL) {
       this.shoot(time);
@@ -449,7 +469,14 @@ export class MainScene extends Phaser.Scene {
     }
   }
 
-  private drawNozzles(cos: number, sin: number, thrust: number, strafe: number, time: number): void {
+  private syncNozzles(time: number): void {
+    if (this.gameOver || !this.ship.visible || this.travel?.getState().jumping) return;
+    const rad = Phaser.Math.DegToRad(this.ship.angle);
+    const {thrust, strafe, turn} = this.nozzleState;
+    this.drawNozzles(Math.cos(rad), Math.sin(rad), thrust, strafe, turn, time);
+  }
+
+  private drawNozzles(cos: number, sin: number, thrust: number, strafe: number, turning: number, time: number): void {
     const span = this.ship.enginePodSpan;
     const ivanova = this.ship.usesIvanovaSprite;
     const aft = ivanova ? IVANOVA_AFT_NOZZLE : STARFURY_TAIL_OFFSET;
@@ -469,7 +496,7 @@ export class MainScene extends Phaser.Scene {
       const frame = EXHAUST_KEYS[(Math.floor(time / 60) + i) % EXHAUST_KEYS.length];
       if (jet.texture.key !== frame) jet.setTexture(frame);
       jet.setPosition(this.ship.x + cos * x - sin * y, this.ship.y + sin * x + cos * y)
-        .setAngle(angle + 180).setScale(0.65 + thrust * 0.42, 0.9);
+        .setAngle(angle + 180).setScale(1.3 + thrust * 0.84, 1.8);
     });
     for (let i = 0; i < 2; i++) {
       const side = i === 0 ? -1 : 1;
@@ -486,7 +513,7 @@ export class MainScene extends Phaser.Scene {
       const fade = phase < 45 ? 1 : phase < 95 ? 0.65 : phase < 125 ? 0.32 : 0;
       const pulse = fade * sideFire * (elapsed < STRAFE_PUFF_INTERVAL ? 1 : 0.8);
       this.retro[i].setPosition(x + cos * fore, y + sin * fore).setAngle(angle)
-        .setVisible(reversing).setScale((0.22 + Math.max(0, -thrust) * 0.15) * flutter, 0.28);
+        .setVisible(reversing).setScale((0.44 + Math.max(0, -thrust) * 0.30) * flutter, 0.56);
       const aftKey = reversing ? NOZZLE_KEY : NOZZLE_COLD_KEY;
       const sideKey = pulse > 0.1 ? NOZZLE_KEY : NOZZLE_COLD_KEY;
       if (this.engineGlow[i].texture.key !== aftKey) this.engineGlow[i].setTexture(aftKey);
@@ -494,12 +521,25 @@ export class MainScene extends Phaser.Scene {
       // The forward bell lights on reverse; the main bell lights on forward thrust.
       const bell = reversing ? fore : -aft;
       this.engineGlow[i].setPosition(x + cos * bell, y + sin * bell).setAngle(angle)
-        .setScale(0.12, 0.20).setAlpha(reversing ? 1 : 0.73).setVisible(!active);
+        .setScale(0.24, 0.40).setAlpha(reversing ? 1 : 0.73).setVisible(!active);
       this.sideGlow[i].setPosition(x, y).setAngle(angle + side * 90)
-        .setScale(0.10, 0.15).setAlpha(0.65 + pulse * 0.35).setVisible(true);
+        .setScale(0.20, 0.30).setAlpha(0.65 + pulse * 0.35).setVisible(true);
       this.sideJet[i].setPosition(x, y).setAngle(angle + side * 90)
         .setVisible(pulse > 0.1).setAlpha(pulse)
-        .setScale(phase < 45 ? 0.80 : 0.64, 0.85);
+        .setScale(phase < 45 ? 1.60 : 1.28, 1.70);
+    }
+    // A diagonal pair of short lateral exhausts indicates a yaw correction.
+    // These are separate game effects, not additional forward/side acceleration.
+    for (let i = 0; i < this.turnJet.length; i++) {
+      const foreJet = i === 0;
+      const side = Math.sign(turning) * (foreJet ? -1 : 1);
+      const localX = (foreJet ? fore : -aft) * 0.70;
+      const localY = span * side;
+      this.turnJet[i].setPosition(this.ship.x + cos * localX - sin * localY,
+        this.ship.y + sin * localX + cos * localY)
+        .setAngle(angle + side * 90).setAlpha(Math.abs(turning))
+        .setScale((1.1 + 0.7 * Math.abs(turning)) * flutter, 1.35)
+        .setVisible(Math.abs(turning) > 0.06);
     }
   }
 
@@ -780,7 +820,9 @@ export class MainScene extends Phaser.Scene {
     this.ship.setAcceleration(0, 0);
     this.ship.setVelocity(0, 0);
     this.ship.setVisible(false);
-    [...this.exhaust, ...this.retro, ...this.engineGlow, ...this.sideGlow, ...this.sideJet].forEach(g => g.setVisible(false));
+    [...this.exhaust, ...this.retro, ...this.engineGlow, ...this.sideGlow, ...this.sideJet, ...this.turnJet].forEach(g => g.setVisible(false));
+    this.turnJetUntil = this.turnJetPower = 0;
+    this.nozzleState = {thrust: 0, strafe: 0, turn: 0};
     this.gestureStart.clear();
     this.turnIntents.reset();
     this.bufferedRoll = 0;

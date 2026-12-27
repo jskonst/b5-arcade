@@ -14,7 +14,7 @@ async function start(page: Page, touch = false) {
   const errors: string[] = [];
   page.on('pageerror', e => errors.push(e.message));
   await page.goto(touch ? '?touch=1' : '?touch=0');
-  await page.waitForFunction(() => window.__B5__?.getState().frame === 'starfury-painted');
+  await page.waitForFunction(() => window.__B5__?.getState().frame === 'starfury-live-3d', {}, {timeout:25_000});
   await page.evaluate(() => {
     // Remove random asteroids so these input checks never depend on their spawn timings.
     const scene = window.__B5__!.scene as unknown as { asteroids: { destroy(): void }[] };
@@ -45,6 +45,7 @@ test('mouse and keyboard roll without yaw; Z/C strafe', async ({ page }) => {
     await page.keyboard.press('a', { delay: 30 });
   });
   for (const [key, sign] of [['c', 1], ['z', -1]] as const) {
+    await page.evaluate(() => (window.__B5__!.scene as unknown as {ship:{setVelocity(x:number,y:number):void}}).ship.setVelocity(0,0));
     await page.keyboard.down(key);
     try {
       await expect.poll(() => visiblePuffs(page), { intervals: [20, 25, 30] })
@@ -90,4 +91,80 @@ test('portrait touch controls work and the opened skin menu clears them', async 
     await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('b5-arcade.skin.v1') ?? '{}').panels)).toBe('#f5a1b5');
     expect(errors).toEqual([]);
   } finally { await context.close(); }
+});
+
+test('larger live ship and short yaw plumes preserve drifting velocity', async ({page}) => {
+  test.setTimeout(60_000);
+  await start(page);
+  const snapshot = () => page.evaluate(() => {
+    const scene = window.__B5__!.scene as unknown as {
+      ship: {displayWidth:number; displayHeight:number; angle:number; body:{velocity:{x:number;y:number}}};
+      turnJet:{visible:boolean;angle:number}[];
+      sideJet:{visible:boolean}[];
+      exhaust:{visible:boolean}[];
+    };
+    return {
+      width:scene.ship.displayWidth,height:scene.ship.displayHeight,angle:scene.ship.angle,
+      vx:scene.ship.body.velocity.x,vy:scene.ship.body.velocity.y,
+      turning:scene.turnJet.filter(j=>j.visible).map(j=>((j.angle-scene.ship.angle+540)%360)-180),
+      strafe:scene.sideJet.some(j=>j.visible),main:scene.exhaust.some(j=>j.visible)
+    };
+  });
+  const initial=await snapshot();
+  expect(initial.width).toBeCloseTo(146*0.34,1);
+  expect(initial.height).toBeCloseTo(254*0.34,1);
+  await page.keyboard.down('w');
+  try { await expect.poll(async()=> (await snapshot()).vx).toBeGreaterThan(100); }
+  finally {await page.keyboard.up('w');}
+  // A tap produces the existing small 12-degree nudge, with separate visual plumes.
+  await page.keyboard.press('d',{delay:30});
+  let turning=await snapshot();
+  await expect.poll(async()=> { turning=await snapshot(); return turning.turning.length; }, {intervals:[15,20,25],timeout:5000}).toBe(2);
+  expect(turning.angle).toBeCloseTo(12,2);
+  expect(turning.turning[0]).toBeCloseTo(-90,2);
+  expect(turning.turning[1]).toBeCloseTo(90,2);
+  expect(turning.vx).toBeGreaterThan(60);
+  expect(turning.vy).toBeCloseTo(0,3);
+  expect(turning.main).toBe(false);
+  expect(turning.strafe).toBe(false);
+  await expect.poll(async()=> (await snapshot()).turning.length).toBe(0);
+});
+
+test('exhaust anchors stay attached to the live ship after thrust and yaw', async ({page}) => {
+  test.setTimeout(60_000);
+  await start(page);
+  await page.keyboard.down('w');
+  try { await expect.poll(async()=> (await state(page)).vx).toBeGreaterThan(180); }
+  finally {await page.keyboard.up('w');}
+  await page.keyboard.press('d',{delay:30});
+  await expect.poll(async()=> (await state(page)).angle).toBeCloseTo(12,1);
+  await page.keyboard.down('w');
+  try {
+    const samples = await page.evaluate(async () => {
+      const scene = window.__B5__!.scene as unknown as {
+        ship:{x:number;y:number;angle:number;aftBells3d:[number,number][]};
+        exhaust:{visible:boolean;x:number;y:number}[];
+        events:{on(name:string, cb:()=>void):void; off(name:string, cb:()=>void):void};
+      };
+      return await new Promise<{error:number;count:number}[]>(resolve=>{
+        const values:{error:number;count:number}[]=[];
+        const sample=()=>{
+          const a=scene.ship.angle*Math.PI/180, c=Math.cos(a), s=Math.sin(a);
+          const bells=scene.ship.aftBells3d;
+          const jets=scene.exhaust.filter(j=>j.visible);
+          if (!jets.length) return;
+          let error=0;
+          jets.forEach((jet,i)=>{
+            const [x,y]=bells[i];
+            error=Math.max(error,Math.hypot(jet.x-(scene.ship.x+c*x-s*y),jet.y-(scene.ship.y+s*x+c*y)));
+          });
+          values.push({error,count:jets.length});
+          if(values.length===12){scene.events.off('postupdate',sample);resolve(values);}
+        };
+        scene.events.on('postupdate',sample);
+      });
+    });
+    expect(samples).toHaveLength(12);
+    expect(samples.every(s=>s.count>=2&&s.error<0.05)).toBe(true);
+  } finally {await page.keyboard.up('w');}
 });

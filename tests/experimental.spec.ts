@@ -13,7 +13,7 @@ test('live mesh rolls smoothly with the same 2D hitbox and fallback', async ({pa
   test.setTimeout(60_000);
   const errors: string[] = [];
   page.on('pageerror', e => errors.push(e.message));
-  await page.goto('?ship=3d&touch=0');
+  await page.goto('?touch=0');
   await page.waitForFunction(() => window.__B5__?.getState().frame === 'starfury-live-3d', {}, {timeout: 25_000});
   await clearAsteroids(page);
   const readTexture = () => page.evaluate(() => {
@@ -56,12 +56,13 @@ test('live mesh rolls smoothly with the same 2D hitbox and fallback', async ({pa
   expect(errors).toEqual([]);
 });
 
-test('vector touch stick follows screen direction without changing classic control', async ({browser}) => {
+test('vector touch stick is fixed even for old classic links', async ({browser}) => {
   test.setTimeout(60_000);
   const ctx=await browser.newContext({baseURL:'http://127.0.0.1:4173/b5-arcade/',hasTouch:true,isMobile:true,viewport:{width:390,height:844}});
   try {
     const p=await ctx.newPage();
-    await p.goto('?mode=patrol&pilot=vector&touch=1');
+    await p.goto('?mode=patrol&pilot=classic&ship=sprite&touch=1');
+    await p.waitForFunction(()=>window.__B5__?.getState().frame==='starfury-live-3d', {}, {timeout:25_000});
     await p.waitForFunction(()=>window.__B5__?.getState().mode==='patrol');
     await clearAsteroids(p);
     const c=await ctx.newCDPSession(p);
@@ -78,8 +79,8 @@ test('vector touch stick follows screen direction without changing classic contr
     await expect.poll(async()=> (await state(p)).rolling).toBe(true);
     await expect.poll(async()=> (await state(p)).rolling).toBe(false);
     await p.locator('#ship-skin summary').tap();
-    await expect(p.getByRole('link',{name:'Classic stick'})).toBeVisible();
-    await p.getByRole('link',{name:'Classic stick'}).tap();
-    await p.waitForURL(/pilot=classic/);
+    await expect(p.getByRole('link',{name:'Classic stick'})).toHaveCount(0);
+    await expect(p.getByRole('link',{name:'Sprite'})).toHaveCount(0);
+    await expect(p.getByRole('slider',{name:/Point in the direction/})).toBeVisible();
   } finally {await ctx.close();}
 });

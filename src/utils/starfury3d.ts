@@ -50,7 +50,7 @@ export class Starfury3D {
     let texture: Phaser.Textures.CanvasTexture | null = null;
     let model: THREE.Object3D | null = null;
     try {
-      // Only the explicit experimental mode loads the model and allocates another GL context.
+      // The default 3D ship loads lazily; fall back if WebGL is unavailable.
       renderer = new THREE.WebGLRenderer({alpha: true, antialias: true, preserveDrawingBuffer: true, powerPreference: 'low-power'});
       renderer.setPixelRatio(1);
       renderer.setSize(STARFURY_PNG_W, STARFURY_PNG_H, false);

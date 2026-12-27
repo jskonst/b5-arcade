@@ -106,7 +106,7 @@ export function applyHullSkin(data: ImageData, skin: HullSkin, ivanova = false):
 }
 
 export function hasIvanovaSkin(textures: Phaser.Textures.TextureManager): boolean {
-  return new URLSearchParams(window.location.search).get('ship')!=='classic' && textures.exists(IVANOVA_TEXTURE_KEY);
+  return textures.exists(IVANOVA_TEXTURE_KEY);
 }
 
 export function paintStarfury(textures: Phaser.Textures.TextureManager, skin: HullSkin): string {
