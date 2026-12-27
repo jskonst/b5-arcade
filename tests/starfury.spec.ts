@@ -169,14 +169,14 @@ test('exhaust anchors stay attached to the live ship after thrust and yaw', asyn
   } finally {await page.keyboard.up('w');}
 });
 
-test('lateral plumes emerge from the engine-side protrusions, not pod centers', async ({page}) => {
+test('A/D yaw plumes use side-nozzle lips while Z/C jets stay unchanged', async ({page}) => {
   test.setTimeout(60_000);
   await start(page);
   // Geometry measured on the actual 146×254 live mesh texture: the two
   // side-nozzle lips are at x≈80–86, y≈21/233, distinct from aft bell y≈37/217.
   const snapshot = () => page.evaluate(() => {
     const scene = window.__B5__!.scene as unknown as {
-      ship:{x:number;y:number;angle:number;sideBells3d:[number,number][]};
+      ship:{x:number;y:number;angle:number;sideBells3d:[number,number][];enginePodSpan:number};
       turnJet:{visible:boolean;x:number;y:number;angle:number}[];
       sideJet:{visible:boolean;x:number;y:number;angle:number}[];
     };
@@ -184,7 +184,7 @@ test('lateral plumes emerge from the engine-side protrusions, not pod centers', 
     const local=(j:{x:number;y:number;angle:number})=>{
       const dx=j.x-scene.ship.x, dy=j.y-scene.ship.y;
       const x=c*dx+s*dy, y=-s*dx+c*dy;
-      return {x:x/.34+73,y:y/.34+127,error:Math.min(...scene.ship.sideBells3d.map(([bx,by])=>Math.hypot(x-bx,y-by)))};
+      return {x:x/.34+73,y:y/.34+127,error:Math.min(...scene.ship.sideBells3d.map(([bx,by])=>Math.hypot(x-bx,y-by))),span:scene.ship.enginePodSpan};
     };
     return {strafe:scene.sideJet.filter(j=>j.visible).map(local),turn:scene.turnJet.filter(j=>j.visible).map(local)};
   });
@@ -201,13 +201,19 @@ test('lateral plumes emerge from the engine-side protrusions, not pod centers', 
     try {
       let value=await snapshot();
       await expect.poll(async()=>{value=await snapshot();return value.strafe.length;},{intervals:[15,20,25]}).toBe(1);
-      assertLip(value.strafe[0]);
-      expect(Math.sign(value.strafe[0].y-127)).toBe(key==='c'?-1:1);
+      const jet=value.strafe[0];
+      // Exact coordinates of the accepted PR17 translation effect.
+      expect(jet.x).toBeCloseTo(73,5);
+      expect(Math.abs(jet.y-127)*.34).toBeCloseTo(jet.span,5);
+      expect(Math.sign(jet.y-127)).toBe(key==='c'?-1:1);
     } finally {await page.keyboard.up(key);}
     await expect.poll(async()=> (await snapshot()).strafe.length).toBe(0);
   }
-  await page.keyboard.press('d',{delay:30});
-  let value=await snapshot();
-  await expect.poll(async()=>{value=await snapshot();return value.turn.length;},{intervals:[15,20,25]}).toBe(2);
-  value.turn.forEach(assertLip);
+  for (const key of ['d','a']) {
+    await page.keyboard.press(key,{delay:30});
+    let value=await snapshot();
+    await expect.poll(async()=>{value=await snapshot();return value.turn.length;},{intervals:[15,20,25]}).toBe(2);
+    value.turn.forEach(assertLip);
+    await expect.poll(async()=> (await snapshot()).turn.length).toBe(0);
+  }
 });

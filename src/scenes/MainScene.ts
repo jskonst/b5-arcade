@@ -485,13 +485,12 @@ export class MainScene extends Phaser.Scene {
     const angle = this.ship.angle;
     const thrusting = thrust > 0.08;
     const lateralBells = this.ship.sideBells3d;
-    // Match the near bank for translation, or the two projected banks for yaw.
+    // Use the projected banks only for yaw; Z/C translation retains the original jets.
     // The automatic sprite fallback has its own measured nozzle lips (~80/98, y=8/246).
-    const sideBell = (side: number, bank: 'near' | 'fore' | 'aft'): [number, number] => {
+    const sideBell = (side: number, bank: 'fore' | 'aft'): [number, number] => {
       if (lateralBells?.length) {
         const candidates = lateralBells.filter(([, y]) => y * side > 0);
         if (candidates.length) {
-          if (bank === 'near') return candidates[0];
           return candidates.reduce((a,b) => bank === 'fore' ? (a[0] > b[0] ? a : b) : (a[0] < b[0] ? a : b));
         }
       }
@@ -542,12 +541,9 @@ export class MainScene extends Phaser.Scene {
       const bell = reversing ? fore : -aft;
       this.engineGlow[i].setPosition(x + cos * bell, y + sin * bell).setAngle(angle)
         .setScale(0.24, 0.40).setAlpha(reversing ? 1 : 0.73).setVisible(!active);
-      const [localX, localY] = sideBell(side, 'near');
-      const nozzleX = this.ship.x + cos * localX - sin * localY;
-      const nozzleY = this.ship.y + sin * localX + cos * localY;
-      this.sideGlow[i].setPosition(nozzleX, nozzleY).setAngle(angle + side * 90)
-        .setScale(0.11, 0.16).setAlpha(pulse).setVisible(pulse > 0.1);
-      this.sideJet[i].setPosition(nozzleX, nozzleY).setAngle(angle + side * 90)
+      this.sideGlow[i].setPosition(x, y).setAngle(angle + side * 90)
+        .setScale(0.20, 0.30).setAlpha(0.65 + pulse * 0.35).setVisible(true);
+      this.sideJet[i].setPosition(x, y).setAngle(angle + side * 90)
         .setVisible(pulse > 0.1).setAlpha(pulse)
         .setScale(phase < 45 ? 1.60 : 1.28, 1.70);
     }
