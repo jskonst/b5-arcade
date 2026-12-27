@@ -484,6 +484,25 @@ export class MainScene extends Phaser.Scene {
     const flutter = 0.92 + 0.08 * Math.sin(time / 34);
     const angle = this.ship.angle;
     const thrusting = thrust > 0.08;
+    const lateralBells = this.ship.sideBells3d;
+    // Use the projected banks only for yaw; Z/C translation retains the original jets.
+    // The automatic sprite fallback has its own measured nozzle lips (~80/98, y=8/246).
+    const sideBell = (side: number, bank: 'fore' | 'aft'): [number, number] => {
+      if (lateralBells?.length) {
+        const candidates = lateralBells.filter(([, y]) => y * side > 0);
+        if (candidates.length) {
+          return candidates.reduce((a,b) => bank === 'fore' ? (a[0] > b[0] ? a : b) : (a[0] < b[0] ? a : b));
+        }
+      }
+      if (ivanova) {
+        const pod = ivanovaAftBells(this.ship.ivanovaRollPose)
+          .reduce((a,b) => side * (a[1] - b[1]) > 0 ? a : b);
+        const outer = 24 * Math.abs(Math.cos(this.ship.rollAngle));
+        return [(pod[0] + (bank === 'fore' ? 67 : 49) - STARFURY_PNG_W / 2) * STARFURY_DISPLAY_SCALE,
+          (pod[1] + side * outer - STARFURY_PNG_H / 2) * STARFURY_DISPLAY_SCALE];
+      }
+      return [0, side * span];
+    };
     const bells = this.ship.aftBells3d ?? (ivanova ? ivanovaAftBells(this.ship.ivanovaRollPose).map(([x, y]) => [
       (x - STARFURY_PNG_W / 2) * STARFURY_DISPLAY_SCALE,
       (y - STARFURY_PNG_H / 2) * STARFURY_DISPLAY_SCALE
@@ -528,13 +547,12 @@ export class MainScene extends Phaser.Scene {
         .setVisible(pulse > 0.1).setAlpha(pulse)
         .setScale(phase < 45 ? 1.60 : 1.28, 1.70);
     }
-    // A diagonal pair of short lateral exhausts indicates a yaw correction.
+    // A pair of short lateral exhausts from the actual side nozzles indicates a yaw correction.
     // These are separate game effects, not additional forward/side acceleration.
     for (let i = 0; i < this.turnJet.length; i++) {
       const foreJet = i === 0;
-      const side = Math.sign(turning) * (foreJet ? -1 : 1);
-      const localX = (foreJet ? fore : -aft) * 0.70;
-      const localY = span * side;
+      const side = (turning < 0 ? -1 : 1) * (foreJet ? -1 : 1);
+      const [localX, localY] = sideBell(side, foreJet ? 'fore' : 'aft');
       this.turnJet[i].setPosition(this.ship.x + cos * localX - sin * localY,
         this.ship.y + sin * localX + cos * localY)
         .setAngle(angle + side * 90).setAlpha(Math.abs(turning))

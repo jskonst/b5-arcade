@@ -91,6 +91,11 @@ export class Starfury extends Phaser.Physics.Arcade.Sprite {
     return this.meshRenderer && !this.meshRenderer.failed && this.texture.key === this.meshTextureKey ? this.meshRenderer.aftBells() : null;
   }
 
+  get sideBells3d(): [number, number][] | null {
+    return this.meshRenderer && !this.meshRenderer.failed && this.texture.key === this.meshTextureKey
+      ? this.meshRenderer.sideBells() : null;
+  }
+
   /** Animate genuine bank angles, or squash the classic sprite if the sheet is unavailable. */
   private applyRoll(roll: number): void {
     this.roll = roll;
