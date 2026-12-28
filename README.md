@@ -173,13 +173,27 @@ end-to-end control and renderer tests.
 
 ### Raider Delta-V
 
-The original triangular raider encounter appears starting with level/sector 2.
+The triangular raider encounter appears starting with level/sector 2.
 Use `?encounter=raiders` to immediately preview it on level 1 (also works with
 `?mode=patrol&encounter=raiders`). The raider turns considerably slower than
-Starfury, has two rear drives, fires gold pulses and takes two hits (+200 score).
-The light 3D model is independently authored for this game, with a wide ochre delta wedge and paired grille details inspired by the show appearance (see [visual reference](https://fantastic-plastic.com/pirate-raider-from-babylon-5-by-fantastic-plastic-models.html)):
-`public/ships/raider-delta-original.glb` plus its transparent top render
-`public/ships/raider-delta-top.png`. Phaser uses the rendered sprite so multiple
-enemies do not require new WebGL contexts on mobile. Rebuild the asset with
-`blender -b -t 2 -P tools/export_raider.py`. No third-party STL is redistributed.
-For printable fan miniatures see [Tyrellohr's Delta-V listing](https://cults3d.com/en/3d-model/game/raider-delta-v-light-fighter-fleet-scale), subject to its own terms.
+Starfury, has two rear drives, fires gold pulses and is destroyed by the
+fourth charge (+200 score). Starfury takes six accepted hostile charges per
+hull; only then does the existing arcade life/respawn mechanic apply.
+Asteroid collisions still cost a life; rolls and respawn invulnerability
+still protect the player. The HUD shows hull separately from lives.
+
+The ships share a scale based on the [Aurora reference](https://www.b5tech.org/earthalliance/earthallianceshipsandvessels/earthfighters/starfury.html)
+(9.56 m length, 17.87 m span) and *Babylon 5: A Call to Arms*, revised
+edition (Mongoose Publishing), p.81 (Delta-V length 16 m).
+The raider's span, approximately 34.7 m, is inferred from the miniature's
+128.56:59.25 width:length, not an independently confirmed canonical figure.
+The common game scale is ~4.76 pixels/metre. The raider's visible wings
+are therefore ~1.94 times wider than Starfury in the level top view.
+
+The selected model is the [Thingiverse Zephyr](https://www.thingiverse.com/thing:4134929),
+original design credited by the uploader to Nadab Göksu, remixed by
+Badhaircut55. The converted `raider-zephyr.glb` and top-view sprite
+`raider-zephyr-top.png` are separately attributed under the listing's
+CC BY-NC-SA 4.0 license; see [asset notice](public/ships/raider-zephyr.LICENSE.md).
+Phaser uses the top render without allocating a WebGL context per enemy.
+The independent procedural prototype is retained as a fallback source.
