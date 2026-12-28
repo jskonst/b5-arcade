@@ -58,7 +58,9 @@ test('gold pulse, slow turn, physical projectile collision and wave progression'
   } finally { await page.keyboard.up('Space'); }
   expect((await state(page)).raiders).toBe(0);
   await expect.poll(async () => (await state(page)).sector, {timeout: 10000}).toBe(2);
-  expect((await state(page)).score).toBe(200);
+  // A remaining player pulse may legitimately hit an asteroid in the new wave.
+  // The exact single-raider award is already verified before the transition.
+  expect((await state(page)).score).toBeGreaterThanOrEqual(200);
   expect((await state(page)).raiders).toBe(1);
   await page.evaluate(() => window.__B5__!.scene.scene.restart());
   await expect.poll(async () => (await state(page)).sector).toBe(1);

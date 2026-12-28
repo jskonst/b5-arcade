@@ -45,8 +45,8 @@ export class Raider extends Phaser.Physics.Arcade.Image {
     const c = Math.cos(this.rotation), s = Math.sin(this.rotation);
     const moving = this.visible && (this.body as Phaser.Physics.Arcade.Body).velocity.length() > 5;
     this.drives.forEach((drive, i) => {
-      // Offsets projected from the original mesh: rear x=-1.21, y=±0.49.
-      const lx = -43, ly = (i === 0 ? -1 : 1) * 17.5;
+      // Offsets projected from the original mesh: rear x=-1.145, y=±0.415.
+      const lx = -41, ly = (i === 0 ? -1 : 1) * 14.8;
       drive.setPosition(this.x + c * lx - s * ly, this.y + s * lx + c * ly)
         .setRotation(this.rotation + Math.PI)
         .setScale(.8 + .12 * Math.sin(time / 55 + i), .9)

@@ -177,7 +177,7 @@ The original triangular raider encounter appears starting with level/sector 2.
 Use `?encounter=raiders` to immediately preview it on level 1 (also works with
 `?mode=patrol&encounter=raiders`). The raider turns considerably slower than
 Starfury, has two rear drives, fires gold pulses and takes two hits (+200 score).
-The light 3D model is independently authored for this game:
+The light 3D model is independently authored for this game, with a wide ochre delta wedge and paired grille details inspired by the show appearance (see [visual reference](https://fantastic-plastic.com/pirate-raider-from-babylon-5-by-fantastic-plastic-models.html)):
 `public/ships/raider-delta-original.glb` plus its transparent top render
 `public/ships/raider-delta-top.png`. Phaser uses the rendered sprite so multiple
 enemies do not require new WebGL contexts on mobile. Rebuild the asset with
