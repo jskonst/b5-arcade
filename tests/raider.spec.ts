@@ -149,3 +149,23 @@ test('common ship scale and exact 4 vs 6 collision damage', async ({page}) => {
     }
   }
 });
+
+test('gold pulses alternate between the two pictured wing protrusions at rotated headings', async ({page}) => {
+  await start(page);
+  await page.waitForFunction(() => window.__B5__!.getState().frame==='starfury-live-3d');
+  const positions = await page.evaluate(() => {
+    const s = window.__B5__!.scene as any, r = s.raiders[0];
+    r.body.reset(940,360); r.setRotation(Math.PI / 2); r.nextGun=0;
+    return [0,1].map(() => {
+      r.nextPulse=s.time.now;
+      const p=r.fly(s.time.now,0,r.x,r.y+300);
+      if (!p) throw Error('pulse not created');
+      const dx=p.x-r.x,dy=p.y-r.y;
+      const result={u:dy/r.scaleX+128,v:-dx/r.scaleY+128,key:p.texture.key};
+      p.destroy(); return result;
+    });
+  });
+  for (const p of positions) expect(p.u).toBeCloseTo(143,5);
+  expect(positions[0].v).toBeCloseTo(85,5); expect(positions[1].v).toBeCloseTo(170,5);
+  expect(positions.every(p=>p.key==='raider-pulse')).toBe(true);
+});

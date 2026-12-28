@@ -16,6 +16,7 @@ import {
 export const ROLL_MS = 560;
 /** From the start of a roll until another roll may begin. */
 export const ROLL_COOLDOWN_MS = 920;
+const SHIP_LOAD_TIMEOUT_MS = 15_000;
 
 export class Starfury extends Phaser.Physics.Arcade.Sprite {
   private rolling = false;
@@ -34,7 +35,7 @@ export class Starfury extends Phaser.Physics.Arcade.Sprite {
 
   constructor(scene: Phaser.Scene, x: number, y: number) {
     super(scene, x, y, STARFURY_PNG_KEY);
-    this.setDepth(5);
+    this.setDepth(5).setVisible(false);
     this.setScale(STARFURY_DISPLAY_SCALE);
     scene.add.existing(this);
     scene.physics.add.existing(this);
@@ -43,24 +44,37 @@ export class Starfury extends Phaser.Physics.Arcade.Sprite {
     body.setCircle(STARFURY_HIT_RADIUS, STARFURY_PNG_W / 2 - STARFURY_HIT_RADIUS, STARFURY_PNG_H / 2 - STARFURY_HIT_RADIUS);
     body.setMaxVelocity(480, 480);
     body.setDrag(24, 24);
+    const load = new AbortController();
     let cancelled = false;
+    const useFallback = () => {
+      if (cancelled || this.appearanceReady) return;
+      this.applyRoll(this.roll);
+      this.changeAppearanceRenderer('2d');
+    };
+    // Never leave an invisible ship waiting on a stalled model request.
+    const timeout = window.setTimeout(() => {
+      load.abort();
+      useFallback();
+    }, SHIP_LOAD_TIMEOUT_MS);
     scene.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       cancelled = true;
+      window.clearTimeout(timeout);
+      load.abort();
       this.meshRenderer?.dispose();
       this.meshRenderer = null;
     });
-    // Keep the existing renderer active until a real mesh texture is ready.
     void import('../utils/starfury3d').then(async ({Starfury3D, SHIP3D_TEXTURE}) => {
-      const renderer = await Starfury3D.create(scene.textures);
-      if (cancelled || !this.active) { renderer.dispose(); return; }
+      if (load.signal.aborted) return;
+      const renderer = await Starfury3D.create(scene.textures, load.signal);
+      if (cancelled || load.signal.aborted || !this.active) { renderer.dispose(); return; }
       this.meshRenderer = renderer;
       this.meshTextureKey = SHIP3D_TEXTURE;
       renderer.setSkin(this.skin);
       this.applyRoll(this.roll);
     }).catch(() => {
-      // WebGL unsupported, model unavailable, or context creation failed: preserve sprites.
-      if (!cancelled) this.changeAppearanceRenderer('2d');
-    });
+      // WebGL unsupported, model unavailable, or context creation failed.
+      useFallback();
+    }).finally(() => window.clearTimeout(timeout));
   }
 
   /** Update cosmetics without tinting the engines or changing the texture dimensions. */
@@ -105,9 +119,13 @@ export class Starfury extends Phaser.Physics.Arcade.Sprite {
       ? this.meshRenderer.foreBells() : null;
   }
 
+  get appearanceReady(): boolean { return this.appearanceRenderer !== 'loading'; }
+
   private changeAppearanceRenderer(mode: AppearanceRenderer): void {
     if(this.appearanceRenderer===mode)return;
+    const initial = !this.appearanceReady;
     this.appearanceRenderer=mode;
+    if (initial && this.appearanceReady) this.setVisible(true);
     this.emit('appearance-renderer',mode);
   }
 
@@ -120,7 +138,6 @@ export class Starfury extends Phaser.Physics.Arcade.Sprite {
       this.changeAppearanceRenderer('3d');
       return;
     }
-    if (this.meshRenderer?.failed) this.changeAppearanceRenderer('2d');
     const frame = this.ivanovaRollPose;
     if (frame && this.rollTexture) {
       this.setScale(STARFURY_DISPLAY_SCALE);
@@ -132,6 +149,7 @@ export class Starfury extends Phaser.Physics.Arcade.Sprite {
       this.setScale(STARFURY_DISPLAY_SCALE, STARFURY_DISPLAY_SCALE * k);
       if (this.texture.key !== this.levelTexture) this.setTexture(this.levelTexture);
     }
+    if (this.meshRenderer?.failed) this.changeAppearanceRenderer('2d');
   }
 
   get isRolling(): boolean {

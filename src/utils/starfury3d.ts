@@ -48,19 +48,25 @@ export class Starfury3D {
     this.renderer.domElement.addEventListener('webglcontextlost', this.onLoss);
   }
 
-  static async create(textures: Phaser.Textures.TextureManager): Promise<Starfury3D> {
+  static async create(textures: Phaser.Textures.TextureManager, signal: AbortSignal): Promise<Starfury3D> {
     let renderer: THREE.WebGLRenderer | null = null;
     let texture: Phaser.Textures.CanvasTexture | null = null;
     let model: THREE.Object3D | null = null;
     try {
-      // The default 3D ship loads lazily; fall back if WebGL is unavailable.
+      // The self-contained GLB can be aborted on shutdown or timeout. Allocate
+      // the canvas texture only after loading; an abandoned scene must never
+      // remove or replace the next scene's new texture.
+      const directory = import.meta.env.BASE_URL + 'ships/';
+      const response = await fetch(directory + 'starfury-ivanova-web.glb', {signal});
+      if (!response.ok) throw new Error('Ship model unavailable');
+      model = (await new GLTFLoader().parseAsync(await response.arrayBuffer(), directory)).scene;
+      signal.throwIfAborted();
       renderer = new THREE.WebGLRenderer({alpha: true, antialias: true, preserveDrawingBuffer: true, powerPreference: 'low-power'});
       renderer.setPixelRatio(1);
       renderer.setSize(STARFURY_PNG_W, STARFURY_PNG_H, false);
       renderer.setClearColor(0, 0);
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
       renderer.toneMappingExposure = 0.95;
-      model = (await new GLTFLoader().loadAsync(import.meta.env.BASE_URL + 'ships/starfury-ivanova-web.glb')).scene;
       texture = textures.createCanvas(SHIP3D_TEXTURE, STARFURY_PNG_W, STARFURY_PNG_H);
       if (!texture) throw new Error('Cannot create ship render texture');
       return new Starfury3D(textures, texture, renderer, model);
@@ -147,6 +153,6 @@ export class Starfury3D {
     Starfury3D.releaseModel(this.root);
     this.renderer.dispose();
     this.renderer.forceContextLoss();
-    if (this.textures.exists(SHIP3D_TEXTURE)) this.textures.remove(SHIP3D_TEXTURE);
+    if (this.textures.exists(SHIP3D_TEXTURE) && this.textures.get(SHIP3D_TEXTURE) === this.texture) this.textures.remove(SHIP3D_TEXTURE);
   }
 }

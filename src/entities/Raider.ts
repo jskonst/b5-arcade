@@ -4,7 +4,9 @@ import { RAIDER_HULL_MAX, RAIDER_LENGTH_M, WORLD_PIXELS_PER_METER } from '../uti
 export const RAIDER_KEY = 'raider-zephyr-top';
 // The 256px sprite's visible length is 104 px; alpha margins are not ship length.
 export const RAIDER_SCALE = RAIDER_LENGTH_M * WORLD_PIXELS_PER_METER / 104;
-export const RAIDER_NOSE_OFFSET = 52 * RAIDER_SCALE;
+// Golden flashes originate at the two wing protrusions in the top render.
+const GUN_X = (143 - 128) * RAIDER_SCALE;
+const GUN_Y = [85 - 128, 170 - 128].map(y => y * RAIDER_SCALE);
 const RAIDER_RADIUS = 128;
 const HULL_POINTS = [[76,15],[180,128],[76,241],[76,165],[81,153],[81,103],[76,91]].map(([x,y])=>new Phaser.Geom.Point(x,y));
 const HULL = new Phaser.Geom.Polygon(HULL_POINTS);
@@ -17,6 +19,7 @@ export class Raider extends Phaser.Physics.Arcade.Image {
   private hitPoints = RAIDER_HULL_MAX;
   get hull(): number { return this.hitPoints; }
   private nextPulse: number;
+  private nextGun = 0;
   private readonly orbitSign: number;
   private readonly drives: Phaser.GameObjects.Image[];
   constructor(scene: Phaser.Scene, x: number, y: number, index: number) {
@@ -44,8 +47,12 @@ export class Raider extends Phaser.Physics.Arcade.Image {
       Math.sin(angle) * radial + Math.cos(angle) * lateral);
     if (time < this.nextPulse || distance < 100 || distance > 430 || Math.abs(Phaser.Math.Angle.Wrap(angle - this.rotation)) > .20) return null;
     this.nextPulse = time + 2600;
-    return new RaiderPulse(this.scene, this.x + Math.cos(this.rotation) * RAIDER_NOSE_OFFSET,
-      this.y + Math.sin(this.rotation) * RAIDER_NOSE_OFFSET, this.rotation);
+    // Alternate the two wing guns: same arcade cadence and one charge per shot.
+    const gunOffset = GUN_Y[this.nextGun];
+    this.nextGun = 1 - this.nextGun;
+    const c = Math.cos(this.rotation), s = Math.sin(this.rotation);
+    return new RaiderPulse(this.scene, this.x + c * GUN_X - s * gunOffset,
+      this.y + s * GUN_X + c * gunOffset, this.rotation);
   }
 
   private syncDrives(time: number): void {
