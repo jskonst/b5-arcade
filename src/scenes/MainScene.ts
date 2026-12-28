@@ -211,6 +211,18 @@ export class MainScene extends Phaser.Scene {
     if (this.patrol) this.cameras.main.startFollow(this.ship, true, 0.15, 0.15);
     const skinControls = mountSkinControls(skin => this.ship.setHullSkin(skin));
     this.ship.on('appearance-renderer',skinControls.setRenderer);
+    this.physics.world.pause();
+    const loading = this.add.text(GAME_WIDTH / 2, GAME_HEIGHT / 2, 'LOADING STARFURY…', {
+      fontFamily: '"Courier New", monospace', fontSize: '28px', color: '#95eaef',
+      backgroundColor: '#0a1422', padding: {x: 18, y: 12}
+    }).setName('ship-loading').setOrigin(0.5).setScrollFactor(0).setDepth(12);
+    this.ship.once('appearance-renderer', () => {
+      loading.destroy();
+      this.invulnUntil = this.time.now + RESPAWN_INVULN;
+      this.touch.consumeRoll();
+      this.turnIntents.reset();
+      this.physics.world.resume();
+    });
     this.invulnUntil = this.time.now + RESPAWN_INVULN;
     const nozzle = (key: string, depth: number) => this.add.image(0, 0, key)
       .setOrigin(0, 0.5).setDepth(depth).setVisible(false);
@@ -294,7 +306,7 @@ export class MainScene extends Phaser.Scene {
     const steeringKeys = [this.keys.a, this.keys.d, this.keys.left, this.keys.right];
     // Capture taps even if a press and a release both land between rendered frames.
     const queueTurn = () => {
-      if (this.gameOver || this.travel?.getState().jumping || this.ship.isRolling || this.keys.shift.isDown) return;
+      if (!this.ship.appearanceReady || this.gameOver || this.travel?.getState().jumping || this.ship.isRolling || this.keys.shift.isDown) return;
       const action = this.turnIntents.step(this.keyboardTurn(), performance.now());
       if (action.roll !== 0) this.bufferedRoll = action.roll;
       this.bufferedNudge += action.nudge;
@@ -353,7 +365,7 @@ export class MainScene extends Phaser.Scene {
       this.input.off('pointerup', this.onPointerUp, this);
       this.rescuePod?.destroy();
       this.rescuePod = null;
-      if (this.travel?.getState().jumping) this.physics.world.resume();
+      if (this.travel?.getState().jumping) this.physics.world?.resume();
       this.travel = null;
       this.touch.destroy();
       skinControls.dispose();
@@ -363,6 +375,7 @@ export class MainScene extends Phaser.Scene {
   }
 
   update(time: number, delta: number): void {
+    if (!this.ship.appearanceReady) return;
     if (this.travel?.getState().jumping) {
       this.touch.consumeRoll();
       if (this.travel.animateJump(time)) this.finishJump(time);
@@ -600,7 +613,7 @@ export class MainScene extends Phaser.Scene {
   }
 
   private requestRoll(time: number, dir: -1 | 1): void {
-    if (this.gameOver || this.travel?.getState().jumping || !this.ship.active || this.ship.isRolling || time < this.rollReadyAt) {
+    if (!this.ship.appearanceReady || this.gameOver || this.travel?.getState().jumping || !this.ship.active || this.ship.isRolling || time < this.rollReadyAt) {
       return;
     }
     this.turnIntents.suppress();
@@ -611,12 +624,12 @@ export class MainScene extends Phaser.Scene {
   }
 
   private onPointerDown(p: Phaser.Input.Pointer): void {
-    if (this.travel?.getState().jumping) return;
+    if (!this.ship.appearanceReady || this.travel?.getState().jumping) return;
     this.gestureStart.set(p.id, { x: p.x, y: p.y, t: this.time.now });
   }
 
   private onPointerUp(p: Phaser.Input.Pointer): void {
-    if (this.travel?.getState().jumping) return;
+    if (!this.ship.appearanceReady || this.travel?.getState().jumping) return;
     if (this.gameOver) {
       this.restart();
       return;
