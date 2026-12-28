@@ -74,10 +74,10 @@ test('vector touch stick is fixed even for old classic links', async ({browser})
       // same opposing longitudinal plumes as A/D, with the opposite banks.
       await expect.poll(() => p.evaluate(() => {
         const scene = window.__B5__!.scene as unknown as {
-          ship:{x:number;y:number;angle:number};turnJet:{visible:boolean;x:number;y:number;angle:number}[];
+          ship:{x:number;y:number;angle:number};shipEffects:{turnJet:{visible:boolean;x:number;y:number;angle:number}[]};
         };
         const a=scene.ship.angle*Math.PI/180, c=Math.cos(a), s=Math.sin(a);
-        return scene.turnJet.filter(j=>j.visible).map(j=>({
+        return scene.shipEffects.turnJet.filter(j=>j.visible).map(j=>({
           bank:Math.sign(-s*(j.x-scene.ship.x)+c*(j.y-scene.ship.y)),
           direction:Math.round(Math.cos((j.angle-scene.ship.angle)*Math.PI/180))
         }));
