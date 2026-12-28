@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { RAIDER_KEY, makeRaiderPulseTexture } from '../entities/Raider';
 import {
   makeAsteroidTextures,
   makeBulletTexture,
@@ -17,6 +18,7 @@ export class BootScene extends Phaser.Scene {
 
   preload(): void {
     preloadFx(this);
+    this.load.image(RAIDER_KEY, `${import.meta.env.BASE_URL}ships/raider-delta-top.png`);
     // Linear (default) filter on purpose: smooth downscaled blueprint, not pixel art.
     this.load.image(IVANOVA_TEXTURE_KEY, `${import.meta.env.BASE_URL}ships/starfury-ivanova.png`);
     if (new URLSearchParams(window.location.search).get('ship') !== 'classic') {
@@ -34,6 +36,7 @@ export class BootScene extends Phaser.Scene {
     makeThrustTextures(this);
     makeAsteroidTextures(this);
     makeBulletTexture(this);
+    makeRaiderPulseTexture(this);
     this.scene.start('Main');
   }
 }

@@ -170,3 +170,16 @@ Arcade Physics POST_UPDATE), then extract mission/sector coordination behind
 the existing `PatrolTravel` / `RescuePod` boundaries. Keep motion/hitboxes in
 Phaser and cover small pure state transitions separately from Playwright's
 end-to-end control and renderer tests.
+
+### Raider Delta-V
+
+The original triangular raider encounter appears starting with level/sector 2.
+Use `?encounter=raiders` to immediately preview it on level 1 (also works with
+`?mode=patrol&encounter=raiders`). The raider turns considerably slower than
+Starfury, has two rear drives, fires gold pulses and takes two hits (+200 score).
+The light 3D model is independently authored for this game:
+`public/ships/raider-delta-original.glb` plus its transparent top render
+`public/ships/raider-delta-top.png`. Phaser uses the rendered sprite so multiple
+enemies do not require new WebGL contexts on mobile. Rebuild the asset with
+`blender -b -t 2 -P tools/export_raider.py`. No third-party STL is redistributed.
+For printable fan miniatures see [Tyrellohr's Delta-V listing](https://cults3d.com/en/3d-model/game/raider-delta-v-light-fighter-fleet-scale), subject to its own terms.

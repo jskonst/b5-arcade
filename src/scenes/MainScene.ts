@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { Bullet } from '../entities/Bullet';
 import { Asteroid } from '../entities/Asteroid';
+import { Raider, RaiderPulse, RAIDER_SCORE } from '../entities/Raider';
 import { RescuePod, RESCUE_SCORE, RESCUE_MAX_SPEED, type RescueState } from '../entities/RescuePod';
 import { PatrolTravel, type GateState } from '../entities/PatrolTravel';
 import { ROLL_COOLDOWN_MS, Starfury } from '../entities/Starfury';
@@ -93,6 +94,8 @@ interface PilotDebugState {
   invulnerable: boolean;
   gameOver: boolean;
   bullets: number;
+  raiders: number;
+  raiderPulses: number;
   bodyX: number;
   bodyY: number;
   score: number;
@@ -115,6 +118,9 @@ export class MainScene extends Phaser.Scene {
   private ship!: Starfury;
   private bullets: Bullet[] = [];
   private asteroids: Asteroid[] = [];
+  private raiders: Raider[] = [];
+  private raiderPulses: RaiderPulse[] = [];
+  private wavePending = false;
   private scoreText!: Phaser.GameObjects.Text;
   private livesText!: Phaser.GameObjects.Text;
   private levelText!: Phaser.GameObjects.Text;
@@ -172,6 +178,9 @@ export class MainScene extends Phaser.Scene {
     this.restarting = false;
     this.bullets = [];
     this.asteroids = [];
+    this.raiders = [];
+    this.raiderPulses = [];
+    this.wavePending = false;
     this.gestureStart.clear();
     this.swipe.dir = 0;
     this.swipe.at = -1e9;
@@ -292,6 +301,9 @@ export class MainScene extends Phaser.Scene {
 
     this.physics.add.overlap(this.ship, this.asteroids, this.onShipHit, undefined, this);
     this.physics.add.overlap(this.bullets, this.asteroids, this.onBulletHit, undefined, this);
+    this.physics.add.overlap(this.bullets, this.raiders, this.onRaiderHit, undefined, this);
+    this.physics.add.overlap(this.ship, this.raiders, this.onShipHit, undefined, this);
+    this.physics.add.overlap(this.ship, this.raiderPulses, this.onRaiderPulseHit, undefined, this);
 
     this.spawnLevel(1);
 
@@ -310,6 +322,8 @@ export class MainScene extends Phaser.Scene {
         invulnerable: this.ship.isRolling || this.time.now < this.invulnUntil,
         gameOver: this.gameOver,
         bullets: this.bullets.length,
+        raiders: this.raiders.length,
+        raiderPulses: this.raiderPulses.length,
         bodyX: body.center.x,
         bodyY: body.center.y,
         score: this.score,
@@ -380,6 +394,7 @@ export class MainScene extends Phaser.Scene {
       return;
     }
 
+    this.updateRaiders(time, delta);
     this.pollKeyboardRoll(time);
     const touchRoll = this.touch.consumeRoll();
     if (touchRoll !== 0) {
@@ -687,6 +702,7 @@ export class MainScene extends Phaser.Scene {
       this.spawnAsteroid('large');
     }
     this.spawnRescuePod();
+    this.spawnRaiders(level);
   }
 
   private spawnRescuePod(): void {
@@ -749,13 +765,79 @@ export class MainScene extends Phaser.Scene {
       }
     }
     asteroid.destroy();
-    if (!this.patrol && this.asteroids.length === 0) {
-      this.time.delayedCall(900, () => {
-        if (!this.gameOver && this.scene.isActive('Main')) {
-          this.spawnLevel(this.level + 1);
-        }
-      });
+    this.checkWaveCleared();
+  }
+
+  private spawnRaiders(level: number): void {
+    // The introductory asteroid wave stays intact. The optional encounter starts at once.
+    const demo = new URLSearchParams(location.search).get('encounter') === 'raiders';
+    const count = level < 2 && !demo ? 0 : Math.min(1 + Math.floor(Math.max(level - 2, 0) / 3), 3);
+    for (let i = 0; i < count; i++) {
+      const direction = (i % 2 ? -1 : 1) * (this.patrol || this.ship.x < GAME_WIDTH / 2 ? 1 : -1);
+      const x = this.patrol ? this.ship.x + direction * 400 : Phaser.Math.Clamp(this.ship.x + direction * 400, 90, GAME_WIDTH - 90);
+      const y = this.patrol ? this.ship.y + (i - 1) * 155 : Phaser.Math.Clamp(this.ship.y + (i - 1) * 155, 110, GAME_HEIGHT - 100);
+      const raider = new Raider(this, x, y, i);
+      raider.setRotation(Math.atan2(this.ship.y - y, this.ship.x - x));
+      this.raiders.push(raider);
     }
+  }
+
+  private updateRaiders(time: number, delta: number): void {
+    for (const raider of this.raiders) {
+      if (!this.patrol) this.wrapAround(raider, 60);
+      const pulse = raider.fly(time, delta, this.ship.x, this.ship.y);
+      if (pulse) this.raiderPulses.push(pulse);
+    }
+    for (let i = this.raiderPulses.length - 1; i >= 0; i--) {
+      const pulse = this.raiderPulses[i];
+      pulse.lifetime -= delta;
+      if (pulse.lifetime <= 0) {
+        this.raiderPulses.splice(i, 1);
+        pulse.destroy();
+      }
+    }
+  }
+
+  private onRaiderHit(obj1: unknown, obj2: unknown): void {
+    if (this.gameOver || this.travel?.getState().jumping) return;
+    const raider = obj1 instanceof Raider ? obj1 : obj2 instanceof Raider ? obj2 : null;
+    const bullet = obj1 instanceof Bullet ? obj1 : obj2 instanceof Bullet ? obj2 : null;
+    if (!raider || !bullet || !raider.active || !bullet.active) return;
+    const bi = this.bullets.indexOf(bullet), ri = this.raiders.indexOf(raider);
+    if (bi < 0 || ri < 0) return;
+    this.bullets.splice(bi, 1);
+    playFx(this, 'hitSpark', bullet.x, bullet.y, 0.7);
+    bullet.destroy();
+    if (!raider.hit()) return;
+    playFx(this, 'plasmaExplosion', raider.x, raider.y, 0.9);
+    this.raiders.splice(ri, 1);
+    raider.destroy();
+    this.score += RAIDER_SCORE;
+    this.updateHud();
+    this.checkWaveCleared();
+  }
+
+  private onRaiderPulseHit(obj1: unknown, obj2: unknown): void {
+    if (this.gameOver || this.travel?.getState().jumping) return;
+    const pulse = obj1 instanceof RaiderPulse ? obj1 : obj2 instanceof RaiderPulse ? obj2 : null;
+    const i = pulse ? this.raiderPulses.indexOf(pulse) : -1;
+    if (!pulse || i < 0) return;
+    this.raiderPulses.splice(i, 1);
+    pulse.destroy();
+    this.onShipHit();
+  }
+
+  private checkWaveCleared(): void {
+    if (this.patrol || this.wavePending || this.asteroids.length || this.raiders.length) return;
+    this.wavePending = true;
+    this.time.delayedCall(900, () => {
+      this.wavePending = false;
+      if (!this.gameOver && this.scene.isActive('Main')) {
+        this.raiderPulses.forEach(p => p.destroy());
+        this.raiderPulses.length = 0;
+        this.spawnLevel(this.level + 1);
+      }
+    });
   }
 
   private onBulletHit(obj1: unknown, obj2: unknown): void {
@@ -764,7 +846,7 @@ export class MainScene extends Phaser.Scene {
     }
     const asteroid = obj1 instanceof Asteroid ? obj1 : obj2 instanceof Asteroid ? obj2 : null;
     const bullet = obj1 instanceof Bullet ? obj1 : obj2 instanceof Bullet ? obj2 : null;
-    if (!asteroid || !bullet) {
+    if (!asteroid || !bullet || !asteroid.active || !bullet.active || !this.bullets.includes(bullet)) {
       return;
     }
     const bulletIndex = this.bullets.indexOf(bullet);
@@ -793,6 +875,9 @@ export class MainScene extends Phaser.Scene {
     playFx(this, 'implosion', this.ship.x, this.ship.y, 1, 0, 7);
     if (this.lives <= 0) {
       this.gameOver = true;
+      this.raiders.forEach(r => r.setVelocity(0, 0));
+      this.raiderPulses.forEach(p => p.destroy());
+      this.raiderPulses.length = 0;
       this.rescuePod?.hide();
       this.travel?.hideNavigation();
       this.updateRescueStatus(0);
@@ -846,6 +931,10 @@ export class MainScene extends Phaser.Scene {
     if (!this.travel) return;
     this.asteroids.forEach(a => a.destroy());
     this.asteroids.length = 0;
+    this.raiders.forEach(r => r.destroy());
+    this.raiders.length = 0;
+    this.raiderPulses.forEach(p => p.destroy());
+    this.raiderPulses.length = 0;
     this.bullets.forEach(b => b.destroy());
     this.bullets.length = 0;
     const body = this.ship.body as Phaser.Physics.Arcade.Body;
