@@ -1,0 +1,14 @@
+# Raider Zephyr asset credit
+
+Asset: Belt Alliance Z-109 Zephyr (Raider_Fighter_270.stl), from
+[Badhaircut55's Thingiverse listing 4134929](https://www.thingiverse.com/thing:4134929).
+Original model credited by the uploader to Nadab Göksu (Celestia Motherlode / Eon Graphics).
+The listing identifies the upload as [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/).
+
+Changes: transformed axes, normalized dimensions, assigned a bronze preview material,
+converted to glTF binary, rendered and downsampled a top-view PNG for the fan game.
+The resulting GLB and PNG are made available under CC BY-NC-SA 4.0, not under
+any software license of the game. Do not use the assets commercially. The
+upstream creator's separate grant could not be independently located.
+Babylon 5 and its fictional designs belong to their respective rights holders.
+This is a noncommercial, unofficial fan project.

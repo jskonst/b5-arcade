@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { Bullet } from '../entities/Bullet';
 import { Asteroid } from '../entities/Asteroid';
 import { Raider, RaiderPulse, RAIDER_SCORE } from '../entities/Raider';
+import { STARFURY_HULL_MAX } from '../utils/shipSpecs';
 import { RescuePod, RESCUE_SCORE, RESCUE_MAX_SPEED, type RescueState } from '../entities/RescuePod';
 import { PatrolTravel, type GateState } from '../entities/PatrolTravel';
 import { ROLL_COOLDOWN_MS, Starfury } from '../entities/Starfury';
@@ -91,6 +92,9 @@ interface PilotDebugState {
   rollProgress: number;
   frame: string;
   lives: number;
+  hull: number;
+  maxHull: number;
+  raiderHulls: number[];
   invulnerable: boolean;
   gameOver: boolean;
   bullets: number;
@@ -144,6 +148,7 @@ export class MainScene extends Phaser.Scene {
   private touch!: TouchControls;
   private score = 0;
   private lives = START_LIVES;
+  private hull = STARFURY_HULL_MAX;
   private level = 1;
   private lastShot = 0;
   private invulnUntil = 0;
@@ -171,6 +176,7 @@ export class MainScene extends Phaser.Scene {
     this.patrol = new URLSearchParams(location.search).get('mode') === 'patrol';
     this.starTiles = [];
     this.lives = START_LIVES;
+    this.hull = STARFURY_HULL_MAX;
     this.level = 1;
     this.lastShot = 0;
     this.rollReadyAt = 0;
@@ -302,7 +308,8 @@ export class MainScene extends Phaser.Scene {
     this.physics.add.overlap(this.ship, this.asteroids, this.onShipHit, undefined, this);
     this.physics.add.overlap(this.bullets, this.asteroids, this.onBulletHit, undefined, this);
     this.physics.add.overlap(this.bullets, this.raiders, this.onRaiderHit, undefined, this);
-    this.physics.add.overlap(this.ship, this.raiders, this.onShipHit, undefined, this);
+    this.physics.add.overlap(this.ship, this.raiders, this.onShipHit, (ship, r) =>
+      r instanceof Raider && ship instanceof Starfury && r.overlapsHull(ship.x, ship.y, 20), this);
     this.physics.add.overlap(this.ship, this.raiderPulses, this.onRaiderPulseHit, undefined, this);
 
     this.spawnLevel(1);
@@ -319,6 +326,9 @@ export class MainScene extends Phaser.Scene {
         rollProgress: this.ship.rollProgress,
         frame: this.ship.texture.key,
         lives: this.lives,
+        hull: this.hull,
+        maxHull: STARFURY_HULL_MAX,
+        raiderHulls: this.raiders.map(r => r.hull),
         invulnerable: this.ship.isRolling || this.time.now < this.invulnUntil,
         gameOver: this.gameOver,
         bullets: this.bullets.length,
@@ -784,7 +794,7 @@ export class MainScene extends Phaser.Scene {
 
   private updateRaiders(time: number, delta: number): void {
     for (const raider of this.raiders) {
-      if (!this.patrol) this.wrapAround(raider, 60);
+      if (!this.patrol) this.wrapAround(raider, 100);
       const pulse = raider.fly(time, delta, this.ship.x, this.ship.y);
       if (pulse) this.raiderPulses.push(pulse);
     }
@@ -802,7 +812,7 @@ export class MainScene extends Phaser.Scene {
     if (this.gameOver || this.travel?.getState().jumping) return;
     const raider = obj1 instanceof Raider ? obj1 : obj2 instanceof Raider ? obj2 : null;
     const bullet = obj1 instanceof Bullet ? obj1 : obj2 instanceof Bullet ? obj2 : null;
-    if (!raider || !bullet || !raider.active || !bullet.active) return;
+    if (!raider || !bullet || !raider.active || !bullet.active || !raider.overlapsHull(bullet.x, bullet.y, 4)) return;
     const bi = this.bullets.indexOf(bullet), ri = this.raiders.indexOf(raider);
     if (bi < 0 || ri < 0) return;
     this.bullets.splice(bi, 1);
@@ -823,8 +833,17 @@ export class MainScene extends Phaser.Scene {
     const i = pulse ? this.raiderPulses.indexOf(pulse) : -1;
     if (!pulse || i < 0) return;
     this.raiderPulses.splice(i, 1);
+    const x = pulse.x, y = pulse.y;
     pulse.destroy();
-    this.onShipHit();
+    if (this.ship.isRolling || this.time.now < this.invulnUntil) return;
+    this.hull -= 1;
+    this.rescuePod?.resetDwell();
+    if (this.hull <= 0) {
+      this.onShipHit();
+    } else {
+      playFx(this, 'hitSpark', x, y, 0.8);
+      this.updateHud();
+    }
   }
 
   private checkWaveCleared(): void {
@@ -871,6 +890,7 @@ export class MainScene extends Phaser.Scene {
     }
     this.rescuePod?.resetDwell();
     this.lives -= 1;
+    this.hull = this.lives > 0 ? STARFURY_HULL_MAX : 0;
     this.updateHud();
     playFx(this, 'implosion', this.ship.x, this.ship.y, 1, 0, 7);
     if (this.lives <= 0) {
@@ -970,7 +990,8 @@ export class MainScene extends Phaser.Scene {
 
   private updateHud(): void {
     this.scoreText.setText(`SCORE ${this.score}`);
-    this.livesText.setText(`LIVES ${this.lives}`);
+    this.livesText.setText(`HULL ${this.hull}/${STARFURY_HULL_MAX}   LIVES ${this.lives}`)
+      .setColor(this.hull <= 2 ? '#ff856f' : '#9fd8ff');
     this.levelText.setText((this.patrol ? 'SECTOR ' : 'LEVEL ') + this.level);
     this.rescueText.setText('RESCUED ' + this.rescued + ' · ' + (this.rescuePod?.getState().status === 'rescued' ? 'CAPSULE SAFE' : 'SLOW NEAR BEACON'));
   }

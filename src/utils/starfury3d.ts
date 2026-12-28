@@ -10,7 +10,7 @@ export const SHIP3D_TEXTURE = 'starfury-live-3d';
 /** Render only the ship. Phaser still owns all motion, hitboxes, controls and game state. */
 export class Starfury3D {
   private readonly scene = new THREE.Scene();
-  private readonly camera = new THREE.OrthographicCamera(-1.53, 1.53, 1.98, -1.98, 0.1, 50);
+  private readonly camera = new THREE.OrthographicCamera(-1.371, 1.371, 1.774, -1.774, 0.1, 50);
   private readonly root = new THREE.Group();
   private readonly defaults = new Map<THREE.MeshStandardMaterial, THREE.Color>();
   private readonly patch: StarfuryPatch;

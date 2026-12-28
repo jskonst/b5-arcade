@@ -24,14 +24,15 @@ def mat(name, rgb, metal=.35, rough=.42, glow=0):
         p.inputs["Emission Strength"].default_value = glow
     return m
 
-hull=mat("Warm graphite alloy",(.25,.22,.20))
-wing=mat("Muted copper panels",(.45,.27,.15))
-rail=mat("Silver seams",(.55,.53,.49),.5)
-dark=mat("Recessed panels",(.032,.039,.045))
-glass=mat("Blue-green canopy",(.035,.18,.23),.25,.25)
-glow=mat("Amber drive",(.95,.21,.045),.1,.35,1.8)
-stripe=mat("Raider rust marking",(.62,.085,.045),.15)
-
+hull=mat("Dark charcoal edge",(.045,.050,.052),.28,.6)
+wing=mat("Weathered ochre skin",(.45,.34,.075),.24,.52)
+wing2=mat("Muted gold panel",(.56,.45,.12),.25,.58)
+wing3=mat("Sand olive panel",(.37,.28,.08),.20,.63)
+rail=mat("Grey vent lips",(.24,.24,.21),.5)
+dark=mat("Deep dark vents",(.025,.027,.025))
+glass=mat("Small dark amber canopy",(.025,.037,.035),.3,.24)
+glow=mat("Drive glow",(.83,.19,.035),.1,.35,1.8)
+seam=mat("Panel seams",(.19,.17,.10),.1,.65)
 def prism(name, pts, top, bottom, material, bevel=.025):
     n=len(pts)
     verts=[(x,y,z) for z in (bottom,top) for x,y in pts]
@@ -46,18 +47,41 @@ def prism(name, pts, top, bottom, material, bevel=.025):
         ob.modifiers.new("Weighted normals","WEIGHTED_NORMAL")
     return ob
 
-# Nose points +X, same convention as the existing Phaser ship.
-for s in (-1,1):
-    prism("Swept wing", [(1.15,0),(-.58,s*1.03),(-1.04,s*.86),(-.72,s*.26),(-1.05,0)],.10,-.10,hull)
-    prism("Raised wing plating",[(.55,s*.13),(-.57,s*.88),(-.84,s*.76),(-.56,s*.26)],.145,.09,wing,.015)
-    prism("Diagonal contrast marking",[(-.17,s*.45),(-.33,s*.58),(-.58,s*.81),(-.48,s*.82)],.158,.145,stripe,.006)
-    prism("Wing root",[(-.14,s*.14),(-.65,s*.29),(-.88,s*.20),(-.64,s*.09)],.23,.09,rail)
-    prism("Drive recess",[(-.65,s*.50),(-1.0,s*.60),(-1.12,s*.54),(-1.12,s*.42),(-.85,s*.39)],.14,-.12,dark)
-    prism("Drive light",[(-1.11,s*.445),(-1.21,s*.44),(-1.21,s*.54),(-1.11,s*.55)],.075,-.065,glow,.008)
-prism("Central faceted hull",[(1.2,0),(.72,.15),(-.68,.22),(-1.08,.12),(-1.08,-.12),(-.68,-.22),(.72,-.15)],.26,-.16,hull)
-prism("Cockpit surround",[(.80,0),(.48,.16),(-.15,.12),(-.28,0),(-.15,-.12),(.48,-.16)],.345,.24,dark,.018)
-prism("Canopy",[(.71,0),(.43,.11),(-.10,.08),(-.18,0),(-.10,-.08),(.43,-.11)],.375,.32,glass,.018)
-prism("Dorsal inspection panel",[(-.30,-.10),(-.30,.10),(-.76,.10),(-.76,-.10)],.285,.25,rail,.01)
+# Delta-V / Zephyr: broad, flat flying wedge, a nearly straight trailing
+# edge, narrow center blister and paired rectangular intake grilles.
+# Independent illustrative geometry; no imported model or texture.
+# +X is the nose; only the narrow rear outlets project behind the wing.
+prism("Continuous delta wedge",[(1.12,0),(-.78,1.23),(-.91,1.20),(-.91,-1.20),(-.78,-1.23)],.055,-.095,hull,.025)
+for sgn in (-1,1):
+    def pp(name, pts, top, bottom, mat, bevel=.006):
+        return prism(name,[(x,y*sgn) for x,y in pts],top,bottom,mat,bevel)
+    pp("Ochre continuous wing skin",[(1.02,0),(-.80,1.15),(-.86,1.12),(-.86,0)],.080,.047,wing)
+    pp("Outer wing panels", [(-.39,.83),(-.80,1.10),(-.84,.77),(-.35,.49)],.088,.078,wing2)
+    pp("Inner mid panel",[(.30,.42),(-.43,.85),(-.34,.49),(-.30,.23)],.087,.078,wing3)
+    pp("Trailing rectangular panel",[(-.36,.27),(-.39,.52),(-.81,.68),(-.81,.31)],.087,.078,wing2)
+    # Visible parallel seam runs, intentionally chunky for the small arcade sprite.
+    for p1,p2 in [((.24,.50),(-.78,.50)),((-.05,.65),(-.67,.65)),((-.49,.92),(-.49,.20)),((-.70,1.04),(-.70,.29)),((.57,.28),(-.80,.28))]:
+        dx=p2[0]-p1[0];dy=p2[1]-p1[1];l=math.hypot(dx,dy);w=.008
+        nx=-dy*w/l;ny=dx*w/l
+        pp("Fine panel joint",[(p1[0]+nx,p1[1]+ny),(p2[0]+nx,p2[1]+ny),(p2[0]-nx,p2[1]-ny),(p1[0]-nx,p1[1]-ny)],.098,.088,seam,.001)
+    # Rear drive pods under the base, not protruding forward like jet nacelles.
+    pp("Rear exhaust housing",[(-.69,.34),(-1.07,.34),(-1.09,.49),(-.69,.49)],.075,-.145,rail,.014)
+    pp("Rear exhaust opening",[(-1.03,.355),(-1.12,.355),(-1.12,.475),(-1.03,.475)],.045,-.106,dark,.008)
+    pp("Recessed glowing nozzle",[(-1.10,.372),(-1.145,.372),(-1.145,.458),(-1.10,.458)],.025,-.090,glow,.006)
+
+# Central raised lifting body, short and wide, merges into wing roots.
+prism("Blended center fairing",[(.73,0),(.38,.245),(-.25,.38),(-.72,.23),(-.79,0),(-.72,-.23),(-.25,-.38),(.38,-.245)],.18,.06,wing,.06)
+prism("Center canopy surround",[(.29,0),(.08,.105),(-.13,.09),(-.20,0),(-.13,-.09),(.08,-.105)],.240,.17,wing2,.02)
+prism("Small canopy",[(.19,0),(.07,.063),(-.065,.052),(-.11,0),(-.065,-.052),(.07,-.063)],.252,.225,glass,.012)
+for sgn in (-1,1):
+    # Twin louver banks follow the diagonal center shoulders.
+    def patch(name,x,y,dx,dy,w,material,z):
+        l=math.hypot(dx,dy);nx=-dy*w/l;ny=dx*w/l
+        return prism(name,[(x+nx,(y+ny)*sgn),(x+dx+nx,(y+dy+ny)*sgn),(x+dx-nx,(y+dy-ny)*sgn),(x-nx,(y-ny)*sgn)],z,.15,material,.003)
+    patch("Dark rectangular grille",-.48,.26,.56,-.075,.064,dark,.201)
+    for i in range(7):
+        x=-.445+i*.075;y=.255-i*.01
+        patch("Raised cooling louver",x,y-.055,.015,.11,.013,rail,.220)
 # Export the reusable original mesh before adding lights/camera.
 bpy.ops.export_scene.gltf(filepath=str(OUT/"raider-delta-original.glb"),export_format="GLB")
 def aim(ob, at):
@@ -69,7 +93,7 @@ scene=bpy.context.scene;scene.camera=camera
 for loc,energy,size,color in [((2,-3,5),550,4,(1,.88,.72)),((-3,2,4),330,3,(.62,.8,1)),((0,0,4),80,5,(1,1,1))]:
     bpy.ops.object.light_add(type="AREA",location=loc)
     ob=bpy.context.object;ob.data.energy=energy;ob.data.shape="DISK";ob.data.size=size;ob.data.color=color;aim(ob,(0,0,0))
-scene.render.engine="CYCLES";scene.cycles.samples=32;scene.cycles.use_denoising=False
+scene.render.engine="CYCLES";scene.cycles.samples=64;scene.cycles.use_denoising=False
 scene.render.resolution_x=192;scene.render.resolution_y=192;scene.render.resolution_percentage=100
 scene.render.film_transparent=True
 scene.render.image_settings.file_format="PNG";scene.render.image_settings.color_mode="RGBA"
