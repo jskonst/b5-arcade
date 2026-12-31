@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { BootScene } from './scenes/BootScene';
 import { MainScene } from './scenes/MainScene';
 import { GAME_WIDTH, GAME_HEIGHT } from './utils/textures';
+import { ENEMY_FIGHTERS, playerSpecForId } from './utils/fighterCatalog';
 
 const config: Phaser.Types.Core.GameConfig = {
   type: Phaser.AUTO,
@@ -36,4 +37,30 @@ for (const mode of ['arcade', 'patrol'] as const) {
   if (mode === active) link.setAttribute('aria-current', 'page');
 }
 
+const fighterSelect = document.querySelector<HTMLSelectElement>('#player-ship');
+if (fighterSelect) {
+  fighterSelect.value = playerSpecForId(new URLSearchParams(location.search).get('ship')).id;
+  fighterSelect.addEventListener('change', () => {
+    const url = new URL(location.href);
+    url.searchParams.set('ship', playerSpecForId(fighterSelect.value).id);
+    location.href = url.href;
+  });
+}
+const encounterSelect = document.querySelector<HTMLSelectElement>('#enemy-encounter');
+if (encounterSelect) {
+  for (const spec of ENEMY_FIGHTERS) {
+    const option = document.createElement('option');
+    option.value = spec.encounter;
+    option.textContent = spec.label;
+    encounterSelect.append(option);
+  }
+  const current = new URLSearchParams(location.search).get('encounter');
+  encounterSelect.value = ENEMY_FIGHTERS.some(s => s.encounter === current) ? current! : '';
+  encounterSelect.addEventListener('change', () => {
+    const url = new URL(location.href);
+    if (encounterSelect.value) url.searchParams.set('encounter', encounterSelect.value);
+    else url.searchParams.delete('encounter');
+    location.href = url.href;
+  });
+}
 new Phaser.Game(config);

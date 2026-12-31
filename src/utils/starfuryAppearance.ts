@@ -21,7 +21,7 @@ export function readSkin(): HullSkin {
 
 /** Trim is used by the legacy sprite only. A 3D patch never pretends to
  * change the baked fallback art. Keep both choices when switching renderers. */
-export function mountSkinControls(apply: (skin: HullSkin) => void) {
+export function mountSkinControls(apply: (skin: HullSkin) => void, skinAvailable = true) {
   const panel=document.querySelector<HTMLDetailsElement>('#ship-skin');
   const panels=document.querySelector<HTMLInputElement>('#skin-panels');
   const trim=document.querySelector<HTMLInputElement>('#skin-trim');
@@ -34,6 +34,14 @@ export function mountSkinControls(apply: (skin: HullSkin) => void) {
   const options={signal:listeners.signal};
   let skin=readSkin();
   function setRenderer(renderer: AppearanceRenderer): void {
+    if (!skinAvailable) {
+      if (panels?.parentElement) panels.parentElement.hidden = true;
+      if (trimRow) trimRow.hidden = true;
+      if (patchRow) patchRow.hidden = true;
+      if (fallbackNote) fallbackNote.hidden = true;
+      if (reset) reset.hidden = true;
+      return;
+    }
     if (trimRow) trimRow.hidden=renderer !== '2d';
     if (trim) trim.disabled=renderer !== '2d';
     if (patchRow) patchRow.hidden=renderer === '2d';

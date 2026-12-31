@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
-import { RAIDER_KEY, makeRaiderPulseTexture } from '../entities/Raider';
+import { makeRaiderPulseTexture } from '../entities/Raider';
+import { ENEMY_FIGHTERS, THUNDERBOLT_SPEC, playerSpecForId } from '../utils/fighterCatalog';
 import {
   makeAsteroidTextures,
   makeBulletTexture,
@@ -18,7 +19,11 @@ export class BootScene extends Phaser.Scene {
 
   preload(): void {
     preloadFx(this);
-    this.load.image(RAIDER_KEY, `${import.meta.env.BASE_URL}ships/raider-zephyr-top.png`);
+    for (const spec of ENEMY_FIGHTERS) this.load.image(spec.asset.key, `${import.meta.env.BASE_URL}ships/${spec.asset.image}`);
+    if (playerSpecForId(new URLSearchParams(location.search).get('ship')).id === 'thunderbolt') {
+      this.load.image(THUNDERBOLT_SPEC.asset.key, import.meta.env.BASE_URL + 'ships/' + THUNDERBOLT_SPEC.asset.image);
+      return;
+    }
     // Linear (default) filter on purpose: smooth downscaled blueprint, not pixel art.
     this.load.image(IVANOVA_TEXTURE_KEY, `${import.meta.env.BASE_URL}ships/starfury-ivanova.png`);
     if (new URLSearchParams(window.location.search).get('ship') !== 'classic') {

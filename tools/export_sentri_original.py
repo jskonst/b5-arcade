@@ -1,0 +1,133 @@
+"""Independent illustrative Centauri Sentri geometry, based on the visible
+crescent silhouette and violet/gold color language of the fictional craft.
+No downloaded geometry or bitmap textures. Blender 4.x:
+  blender -b --disable-autoexec -t 4 -P tools/export_sentri_original.py
+See public/ships/sentri-original.NOTICE.md.
+"""
+import bpy
+import math
+from pathlib import Path
+from mathutils import Vector
+
+OUT=Path(__file__).resolve().parents[1]/'public'/'ships'
+bpy.ops.wm.read_factory_settings(use_empty=True)
+
+def mat(name,c,rough=.44,metal=.35):
+    m=bpy.data.materials.new(name)
+    m.diffuse_color=(*c,1)
+    m.use_nodes=True
+    p=m.node_tree.nodes.get('Principled BSDF')
+    p.inputs['Base Color'].default_value=(*c,1)
+    p.inputs['Metallic'].default_value=metal
+    p.inputs['Roughness'].default_value=rough
+    return m
+
+violet=mat('Royal violet hull',(.19,.075,.29))
+wine=mat('Deep plum panels',(.11,.035,.16))
+gold=mat('Centauri bronze leading edge',(.48,.29,.06))
+gold_dark=mat('Bronze shadow',(.25,.13,.027))
+dark=mat('Dark glass and vents',(.025,.034,.045),.23)
+glass=mat('Cockpit tinted glass',(.055,.105,.15),.19,.25)
+alloy=mat('Nozzle alloy',(.22,.19,.23))
+glow=mat('Drive glow',(.61,.24,.055))
+p=glow.node_tree.nodes.get('Principled BSDF')
+p.inputs['Emission Color'].default_value=(.85,.30,.05,1)
+p.inputs['Emission Strength'].default_value=1.6
+
+def mesh(name,verts,faces,materials,indices=None,smooth=False):
+    data=bpy.data.meshes.new(name)
+    data.from_pydata(verts,[],faces);data.update()
+    o=bpy.data.objects.new(name,data);bpy.context.collection.objects.link(o)
+    for m in materials:data.materials.append(m)
+    for i,p in enumerate(data.polygons):
+        p.use_smooth=smooth
+        if indices:p.material_index=indices[i]
+    return o
+
+# +X denotes the forward direction. Wings are swept forward at the tips.
+def station(t, frac, side, surface=1):
+    tail=-1.05+2.13*t**2.25
+    front=.23+.85*t**2.15
+    chord=front-tail
+    x=tail+chord*frac
+    y=side*1.38*t
+    z=-.43*t**1.65+.08*math.sin(math.pi*frac)*(1-t)
+    z+=surface*(.015+.10*(1-t)**.7)*(.3+.7*math.sin(math.pi*frac))
+    return (x,y,z)
+
+N=28
+M=12
+for side in [-1,1]:
+    # Solid gently curved airfoil with darker bronze underside and gold forward trim.
+    verts=[station(i/N,j/M,side,sign) for sign in [1,-1] for i in range(N+1) for j in range(M+1)]
+    layer=(N+1)*(M+1)
+    f=[];mi=[]
+    def face(v,k):
+        f.append(v if side==1 else tuple(reversed(v)));mi.append(k)
+    for layerId in [0,1]:
+        off=layerId*layer
+        for i in range(N):
+            for j in range(M):
+                a=off+i*(M+1)+j
+                q=(a,a+1,a+M+2,a+M+1)
+                if layerId:q=tuple(reversed(q))
+                face(q, (1 if j>=10 else 0) if layerId==0 else (1 if j>=9 else 2))
+    for i in range(N):
+        for j in [0,M]:
+            a=i*(M+1)+j;b=(i+1)*(M+1)+j
+            face((a,b,b+layer,a+layer) if j==0 else (b,a,a+layer,b+layer),1 if j==M else 2)
+    for j in range(M):
+        a=j;b=j+1;face((b,a,a+layer,b+layer),0)
+        a=N*(M+1)+j;b=a+1;face((a,b,b+layer,a+layer),1)
+    mesh('Swept crescent wing',verts,f,[violet,gold,wine],mi,True)
+    # Curved transverse bands and subtle panel lines made from independent geometry.
+    for t in [.18,.36,.54,.72,.88]:
+        pts=[]
+        for j in range(9):
+            pt=list(station(t,j/10,side,1));pt[2]+=.004;pts.append(pt)
+        curve=bpy.data.curves.new('Wing panel line','CURVE');curve.dimensions='3D';curve.resolution_u=1;curve.bevel_depth=.006
+        spl=curve.splines.new('POLY');spl.points.add(len(pts)-1)
+        for p,co in zip(spl.points,pts):p.co=(*co,1)
+        o=bpy.data.objects.new('Panel seam',curve);bpy.context.collection.objects.link(o);o.data.materials.append(wine)
+
+def ellipsoid(name,loc,scale,material):
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=28,ring_count=14,location=loc)
+    ob=bpy.context.object;ob.name=name;ob.scale=scale;ob.data.materials.append(material)
+    for p in ob.data.polygons:p.use_smooth=True
+    return ob
+
+def cyl_x(name,loc,r,depth,material):
+    bpy.ops.mesh.primitive_cylinder_add(vertices=24,radius=r,depth=depth,location=loc,rotation=(0,math.pi/2,0))
+    ob=bpy.context.object;ob.name=name;ob.data.materials.append(material)
+    return ob
+
+ellipsoid('Tapered central fuselage',(-.27,0,.07),(.77,.15,.19),violet)
+ellipsoid('Dorsal spine',(-.52,0,.21),(.49,.057,.12),wine)
+ellipsoid('Cockpit surround',(.20,0,.13),(.36,.14,.145),gold_dark)
+ellipsoid('Tinted canopy',(.33,0,.18),(.21,.105,.098),glass)
+for s in [-1,1]:
+    t=.39
+    y=s*1.38*t
+    front=station(t,1,s)[0]
+    ellipsoid('Forward cannon fairing',(front-.12,y,-.13),(.16,.047,.045),gold)
+    cyl_x('Forward barrel',(front+.03,y,-.13),.026,.22,gold_dark)
+    cyl_x('Muzzle opening',(front+.15,y,-.13),.020,.016,dark)
+    cyl_x('Rear drive housing',(-.91,s*.19,-.015),.058,.14,alloy)
+    cyl_x('Rear drive aperture',(-.99,s*.19,-.015),.042,.018,glow)
+
+# Convert the parametric panel curves before export.
+bpy.ops.object.select_all(action='SELECT')
+bpy.ops.object.convert(target='MESH')
+bpy.ops.export_scene.gltf(filepath=str(OUT/'sentri-original.glb'),export_format='GLB',use_selection=True,export_yup=False,export_normals=True,export_cameras=False,export_lights=False)
+scene=bpy.context.scene
+bpy.ops.object.camera_add(location=(0,0,6));cam=bpy.context.object
+cam.data.type='ORTHO';cam.data.ortho_scale=3.10;cam.rotation_euler=(0,0,0);scene.camera=cam
+for loc,energy,col in [((2,-3,5),550,(1,.91,.85)),((-3,2,4),330,(.65,.83,1)),((0,0,4),90,(1,1,1))]:
+    bpy.ops.object.light_add(type='AREA',location=loc);l=bpy.context.object;l.data.energy=energy;l.data.size=4;l.data.color=col
+    l.rotation_euler=(-l.location).to_track_quat('-Z','Y').to_euler()
+scene.view_settings.view_transform='AgX';scene.view_settings.look='AgX - Medium High Contrast';scene.view_settings.exposure=-.25
+scene.render.engine='CYCLES';scene.cycles.samples=48;scene.cycles.use_denoising=False
+scene.render.resolution_x=256;scene.render.resolution_y=256;scene.render.resolution_percentage=100
+scene.render.film_transparent=True;scene.render.image_settings.file_format='PNG';scene.render.image_settings.color_mode='RGBA'
+scene.render.filepath=str(OUT/'sentri-original-top.png')
+bpy.ops.render.render(write_still=True)
