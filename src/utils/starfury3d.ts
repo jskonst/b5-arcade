@@ -1,7 +1,7 @@
 import type Phaser from 'phaser';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { STARFURY_DISPLAY_SCALE, STARFURY_PNG_W, STARFURY_PNG_H } from './starfuryModel';
+import { AURORA_SPEC, type ModelAnchor, type PlayerFighterSpec } from './fighterCatalog';
 import type { HullSkin } from './starfuryAppearance';
 import { StarfuryPatch } from './starfuryPatch';
 
@@ -10,10 +10,10 @@ export const SHIP3D_TEXTURE = 'starfury-live-3d';
 /** Render only the ship. Phaser still owns all motion, hitboxes, controls and game state. */
 export class Starfury3D {
   private readonly scene = new THREE.Scene();
-  private readonly camera = new THREE.OrthographicCamera(-1.371, 1.371, 1.774, -1.774, 0.1, 50);
+  private readonly camera: THREE.OrthographicCamera;
   private readonly root = new THREE.Group();
   private readonly defaults = new Map<THREE.MeshStandardMaterial, THREE.Color>();
-  private readonly patch: StarfuryPatch;
+  private readonly patch: StarfuryPatch | null;
   private broken = false;
   private disposed = false;
   private lastRoll = Number.NaN;
@@ -23,7 +23,10 @@ export class Starfury3D {
     private readonly texture: Phaser.Textures.CanvasTexture,
     private readonly renderer: THREE.WebGLRenderer,
     model: THREE.Object3D,
+    private readonly spec: PlayerFighterSpec,
   ) {
+    const {halfWidth,halfHeight,tiltX} = spec.camera;
+    this.camera = new THREE.OrthographicCamera(-halfWidth, halfWidth, halfHeight, -halfHeight, .1, 50);
     this.root.add(model);
     this.scene.add(this.root);
     this.scene.add(new THREE.HemisphereLight(0xd0e5ff, 0x38404f, 1.0));
@@ -33,7 +36,7 @@ export class Starfury3D {
     const fill = new THREE.DirectionalLight(0xa6c8ff, 0.8);
     fill.position.set(-4, 5, 1);
     this.scene.add(fill);
-    this.camera.position.set(1.0, 0, 10);
+    this.camera.position.set(tiltX, 0, 10);
     this.camera.lookAt(0, 0, 0);
     model.traverse(o => {
       if (!(o instanceof THREE.Mesh)) return;
@@ -44,11 +47,11 @@ export class Starfury3D {
         }
       }
     });
-    this.patch = new StarfuryPatch(model);
+    this.patch = spec.skin ? new StarfuryPatch(model) : null;
     this.renderer.domElement.addEventListener('webglcontextlost', this.onLoss);
   }
 
-  static async create(textures: Phaser.Textures.TextureManager, signal: AbortSignal): Promise<Starfury3D> {
+  static async create(textures: Phaser.Textures.TextureManager, signal: AbortSignal, spec = AURORA_SPEC): Promise<Starfury3D> {
     let renderer: THREE.WebGLRenderer | null = null;
     let texture: Phaser.Textures.CanvasTexture | null = null;
     let model: THREE.Object3D | null = null;
@@ -57,24 +60,24 @@ export class Starfury3D {
       // the canvas texture only after loading; an abandoned scene must never
       // remove or replace the next scene's new texture.
       const directory = import.meta.env.BASE_URL + 'ships/';
-      const response = await fetch(directory + 'starfury-ivanova-web.glb', {signal});
+      const response = await fetch(directory + spec.asset.model, {signal});
       if (!response.ok) throw new Error('Ship model unavailable');
       model = (await new GLTFLoader().parseAsync(await response.arrayBuffer(), directory)).scene;
       signal.throwIfAborted();
       renderer = new THREE.WebGLRenderer({alpha: true, antialias: true, preserveDrawingBuffer: true, powerPreference: 'low-power'});
       renderer.setPixelRatio(1);
-      renderer.setSize(STARFURY_PNG_W, STARFURY_PNG_H, false);
+      renderer.setSize(spec.textureWidth, spec.textureHeight, false);
       renderer.setClearColor(0, 0);
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
       renderer.toneMappingExposure = 0.95;
-      texture = textures.createCanvas(SHIP3D_TEXTURE, STARFURY_PNG_W, STARFURY_PNG_H);
+      texture = textures.createCanvas(spec.asset.liveKey, spec.textureWidth, spec.textureHeight);
       if (!texture) throw new Error('Cannot create ship render texture');
-      return new Starfury3D(textures, texture, renderer, model);
+      return new Starfury3D(textures, texture, renderer, model, spec);
     } catch (error) {
       if (model) Starfury3D.releaseModel(model);
       renderer?.dispose();
       renderer?.forceContextLoss();
-      if (texture) textures.remove(SHIP3D_TEXTURE);
+      if (texture) textures.remove(spec.asset.liveKey);
       throw error;
     }
   }
@@ -84,12 +87,13 @@ export class Starfury3D {
   private readonly onLoss = (): void => { this.broken = true; };
 
   setSkin(skin: HullSkin): void {
+    if (!this.spec.skin) return;
     this.defaults.forEach((base, material) => {
       const color = /^web_Grey_Paint/.test(material.name) ? skin.panels : null;
       if (color && /^#[0-9a-f]{6}$/i.test(color)) material.color.set(color);
       else material.color.copy(base);
     });
-    this.patch.set(skin.patch);
+    this.patch?.set(skin.patch);
     this.lastRoll = Number.NaN;
   }
 
@@ -102,7 +106,7 @@ export class Starfury3D {
       this.root.updateMatrixWorld(true);
       this.renderer.render(this.scene, this.camera);
       const ctx = this.texture.getContext();
-      ctx.clearRect(0, 0, STARFURY_PNG_W, STARFURY_PNG_H);
+      ctx.clearRect(0, 0, this.spec.textureWidth, this.spec.textureHeight);
       ctx.drawImage(this.renderer.domElement, 0, 0);
       this.texture.refresh();
       this.lastRoll = roll;
@@ -114,18 +118,18 @@ export class Starfury3D {
   }
 
   /** Approximate nozzle markers measured relative to the decimated model, projected into game pixels. */
-  aftBells(): [number, number][] { return this.longitudinalBells(-0.65); }
+  aftBells(): [number, number][] { return this.longitudinalBells(this.spec.aft); }
 
   /** Front-facing mouths of the pods; the level texture places them near x=104. */
-  foreBells(): [number, number][] { return this.longitudinalBells(0.72); }
+  foreBells(): [number, number][] { return this.longitudinalBells(this.spec.fore); }
 
-  private longitudinalBells(x: number): [number, number][] {
+  private longitudinalBells(anchors: readonly ModelAnchor[]): [number, number][] {
     const points = [];
-    for (const y of [-1.40, 1.40]) for (const z of [-0.62, 0.62]) {
+    for (const [x,y,z] of anchors) {
       const pos = this.root.localToWorld(new THREE.Vector3(x, y, z));
       const projected = pos.clone().project(this.camera);
-      points.push({x: projected.x * STARFURY_PNG_W / 2 * STARFURY_DISPLAY_SCALE,
-        y: -projected.y * STARFURY_PNG_H / 2 * STARFURY_DISPLAY_SCALE, z: projected.z});
+      points.push({x: projected.x * this.spec.textureWidth / 2 * this.spec.displayScale,
+        y: -projected.y * this.spec.textureHeight / 2 * this.spec.displayScale, z: projected.z});
     }
     const visible: [number, number][] = [];
     for (const p of points.sort((a,b) => a.z - b.z)) {
@@ -149,10 +153,10 @@ export class Starfury3D {
     if (this.disposed) return;
     this.disposed = true;
     this.renderer.domElement.removeEventListener('webglcontextlost', this.onLoss);
-    this.patch.dispose();
+    this.patch?.dispose();
     Starfury3D.releaseModel(this.root);
     this.renderer.dispose();
     this.renderer.forceContextLoss();
-    if (this.textures.exists(SHIP3D_TEXTURE) && this.textures.get(SHIP3D_TEXTURE) === this.texture) this.textures.remove(SHIP3D_TEXTURE);
+    if (this.textures.exists(this.spec.asset.liveKey) && this.textures.get(this.spec.asset.liveKey) === this.texture) this.textures.remove(this.spec.asset.liveKey);
   }
 }

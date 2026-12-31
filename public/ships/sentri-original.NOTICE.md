@@ -1,0 +1,8 @@
+# Centauri Sentri — independent illustrative fan artwork
+
+- Original procedural geometry and materials created for b5-arcade in `tools/export_sentri_original.py`. No third-party mesh, screenshot, or texture imported.
+- Visual reference for the fictional crescent profile: [Babylon 5 Tech-Manual Sentri page](https://www.b5tech.org/centauri/centauriships/centaurifighters/sentri.html).
+- This is a clearly identified approximation, not the original show CG asset or the old Nadab Göksu/Wok models. The accessible Wok listing provides a credit-only permission, but its actual archive could not be retrieved. Use the independent geometry until a rights-cleared original mesh becomes available.
+- Babylon 5 and the fictional Sentri design remain the property of their respective rights holders. Unofficial noncommercial fan project.
+- Length 22.25 m follows the linked reference; span is inferred from this rendered model's proportions. Hull, speed and other behavior are arcade balance choices.
+- Art source: `sentri-original.glb`, `sentri-original-top.png`. Regenerate with the Blender script.

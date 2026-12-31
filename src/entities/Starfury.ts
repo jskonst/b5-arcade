@@ -3,12 +3,9 @@ import { ivanovaRollFrame, paintIvanovaRoll } from '../utils/starfuryRoll';
 import { hasIvanovaSkin, paintStarfury } from '../utils/starfurySkin';
 import { DEFAULT_HULL_SKIN, type AppearanceRenderer, type HullSkin } from '../utils/starfuryAppearance';
 import type { Starfury3D } from '../utils/starfury3d';
+import { AURORA_SPEC, type ModelAnchor, type PlayerFighterSpec } from '../utils/fighterCatalog';
 import {
-  STARFURY_DISPLAY_SCALE,
-  STARFURY_HIT_RADIUS,
-  STARFURY_PNG_H,
   STARFURY_PNG_KEY,
-  STARFURY_PNG_W,
   starfuryPodSpan
 } from '../utils/starfuryModel';
 
@@ -33,15 +30,16 @@ export class Starfury extends Phaser.Physics.Arcade.Sprite {
   private fallbackReady = false;
   private skin: HullSkin = {...DEFAULT_HULL_SKIN};
 
-  constructor(scene: Phaser.Scene, x: number, y: number) {
-    super(scene, x, y, STARFURY_PNG_KEY);
+  constructor(scene: Phaser.Scene, x: number, y: number, readonly spec: PlayerFighterSpec = AURORA_SPEC) {
+    super(scene, x, y, spec.asset.key);
+    this.levelTexture = spec.asset.key;
     this.setDepth(5).setVisible(false);
-    this.setScale(STARFURY_DISPLAY_SCALE);
+    this.setScale(this.spec.displayScale);
     scene.add.existing(this);
     scene.physics.add.existing(this);
     const body = this.body as Phaser.Physics.Arcade.Body;
     body.setAllowGravity(false);
-    body.setCircle(STARFURY_HIT_RADIUS, STARFURY_PNG_W / 2 - STARFURY_HIT_RADIUS, STARFURY_PNG_H / 2 - STARFURY_HIT_RADIUS);
+    body.setCircle(spec.hitRadius, spec.textureWidth / 2 - spec.hitRadius, spec.textureHeight / 2 - spec.hitRadius);
     body.setMaxVelocity(480, 480);
     body.setDrag(24, 24);
     const load = new AbortController();
@@ -63,12 +61,12 @@ export class Starfury extends Phaser.Physics.Arcade.Sprite {
       this.meshRenderer?.dispose();
       this.meshRenderer = null;
     });
-    void import('../utils/starfury3d').then(async ({Starfury3D, SHIP3D_TEXTURE}) => {
+    void import('../utils/starfury3d').then(async ({Starfury3D}) => {
       if (load.signal.aborted) return;
-      const renderer = await Starfury3D.create(scene.textures, load.signal);
+      const renderer = await Starfury3D.create(scene.textures, load.signal, spec);
       if (cancelled || load.signal.aborted || !this.active) { renderer.dispose(); return; }
       this.meshRenderer = renderer;
-      this.meshTextureKey = SHIP3D_TEXTURE;
+      this.meshTextureKey = spec.asset.liveKey;
       renderer.setSkin(this.skin);
       this.applyRoll(this.roll);
     }).catch(() => {
@@ -79,6 +77,7 @@ export class Starfury extends Phaser.Physics.Arcade.Sprite {
 
   /** Update cosmetics without tinting the engines or changing the texture dimensions. */
   setHullSkin(skin: HullSkin): this {
+    if (!this.spec.skin) return this;
     const repaint = !this.fallbackReady || skin.panels !== this.skin.panels || skin.trim !== this.skin.trim;
     this.skin = {...skin};
     this.meshRenderer?.setSkin(skin);
@@ -111,12 +110,23 @@ export class Starfury extends Phaser.Physics.Arcade.Sprite {
   }
 
   get aftBells3d(): [number, number][] | null {
-    return this.meshRenderer && !this.meshRenderer.failed && this.texture.key === this.meshTextureKey ? this.meshRenderer.aftBells() : null;
+    return this.meshRenderer && !this.meshRenderer.failed && this.texture.key === this.meshTextureKey ? this.meshRenderer.aftBells() : this.spec.skin ? null : this.projectFallbackBells(this.spec.aft);
   }
 
   get foreBells3d(): [number, number][] | null {
     return this.meshRenderer && !this.meshRenderer.failed && this.texture.key === this.meshTextureKey
-      ? this.meshRenderer.foreBells() : null;
+      ? this.meshRenderer.foreBells() : this.spec.skin ? null : this.projectFallbackBells(this.spec.fore);
+  }
+
+  private projectFallbackBells(anchors: readonly ModelAnchor[]): [number, number][] {
+    // The top-view fallback rotates the same model-space bank around +X.
+    const {halfWidth,halfHeight} = this.spec.camera, {textureWidth,textureHeight,displayScale} = this.spec;
+    const c = Math.cos(this.roll), s = Math.sin(this.roll);
+    const points = anchors.map(([x,y,z]): [number,number] => [
+      x / halfWidth * textureWidth / 2 * displayScale,
+      -(y*c-z*s) / halfHeight * textureHeight / 2 * displayScale
+    ]);
+    return points.filter(([x,y],i) => points.slice(0,i).every(([u,v]) => Math.hypot(u-x,v-y)>2.8));
   }
 
   get appearanceReady(): boolean { return this.appearanceRenderer !== 'loading'; }
@@ -133,20 +143,20 @@ export class Starfury extends Phaser.Physics.Arcade.Sprite {
   private applyRoll(roll: number): void {
     this.roll = roll;
     if (this.meshRenderer && this.meshTextureKey && this.meshRenderer.render(roll)) {
-      this.setScale(STARFURY_DISPLAY_SCALE);
+      this.setScale(this.spec.displayScale);
       if (this.texture.key !== this.meshTextureKey) this.setTexture(this.meshTextureKey);
       this.changeAppearanceRenderer('3d');
       return;
     }
     const frame = this.ivanovaRollPose;
     if (frame && this.rollTexture) {
-      this.setScale(STARFURY_DISPLAY_SCALE);
+      this.setScale(this.spec.displayScale);
       if (this.texture.key !== this.rollTexture || Number(this.frame.name) !== frame) {
         this.setTexture(this.rollTexture, frame);
       }
     } else {
       const k = this.rollTexture ? 1 : Math.max(0.08, Math.abs(Math.cos(roll)));
-      this.setScale(STARFURY_DISPLAY_SCALE, STARFURY_DISPLAY_SCALE * k);
+      this.setScale(this.spec.displayScale, this.spec.displayScale * k);
       if (this.texture.key !== this.levelTexture) this.setTexture(this.levelTexture);
     }
     if (this.meshRenderer?.failed) this.changeAppearanceRenderer('2d');

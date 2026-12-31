@@ -1,0 +1,133 @@
+import { expect, test } from '@playwright/test';
+import { existsSync } from 'node:fs';
+import { AURORA_SPEC, ENEMY_FIGHTERS, PLAYER_FIGHTERS, RAIDER_SPEC, THUNDERBOLT_SPEC, anchorInWorld, enemyScale, enemySpecForLevel } from '../src/utils/fighterCatalog';
+
+test('catalog includes only shippable, locally attributed craft', () => {
+  expect(new Set(ENEMY_FIGHTERS.map(s => s.id)).size).toBe(ENEMY_FIGHTERS.length);
+  expect(new Set(ENEMY_FIGHTERS.map(s => s.asset.key)).size).toBe(ENEMY_FIGHTERS.length);
+  expect(new Set(ENEMY_FIGHTERS.map(s => s.encounter)).size).toBe(ENEMY_FIGHTERS.length);
+  for (const spec of ENEMY_FIGHTERS) {
+    for (const path of [spec.asset.image, spec.asset.model, spec.asset.notice].filter((p): p is string => !!p)) {
+      expect(existsSync('public/ships/' + path), path).toBe(true);
+    }
+    expect(spec.guns.length).toBeGreaterThan(0);
+    expect(spec.hullOutline.length).toBeGreaterThanOrEqual(3);
+    for (const [x, y] of [...spec.guns, ...spec.drives, ...spec.hullOutline]) {
+      expect(x).toBeGreaterThanOrEqual(0);
+      expect(x).toBeLessThanOrEqual(spec.textureSize);
+      expect(y).toBeGreaterThanOrEqual(0);
+      expect(y).toBeLessThanOrEqual(spec.textureSize);
+    }
+  }
+  for (const spec of PLAYER_FIGHTERS) {
+    for (const path of [spec.asset.image, spec.asset.model]) expect(existsSync('public/ships/' + path)).toBe(true);
+  }
+  expect(AURORA_SPEC.hull).toBe(6);
+  expect(RAIDER_SPEC.hull).toBe(4);
+  expect(enemyScale(RAIDER_SPEC) * 104).toBeCloseTo(76.1, 1);
+  expect(anchorInWorld(RAIDER_SPEC, [128,128])).toEqual([0,0]);
+});
+
+test('preview, normal progression and invalid encounter preserve introductory wave', () => {
+  expect(enemySpecForLevel(1, null)).toBeNull();
+  expect(enemySpecForLevel(1, 'unknown')).toBeNull();
+  expect(enemySpecForLevel(2, null)?.id).toBe(RAIDER_SPEC.id);
+  expect(enemySpecForLevel(3, null)?.id).toBe('minbari-nial');
+  expect(enemySpecForLevel(4, null)?.id).toBe('narn-frazi');
+  expect(enemySpecForLevel(5, null)?.id).toBe('centauri-sentri');
+  for (const spec of ENEMY_FIGHTERS) {
+    expect(enemySpecForLevel(1, spec.encounter)?.id).toBe(spec.id);
+    expect(enemySpecForLevel(12, spec.encounter)?.id).toBe(spec.id);
+  }
+});
+
+test('catalog entry opens in real arcade preview', async ({page}) => {
+  for (const spec of ENEMY_FIGHTERS) {
+    await page.goto('?touch=0&encounter='+spec.encounter);
+    await page.waitForFunction(() => window.__B5__?.getState().raiders === 1);
+    expect(await page.evaluate(() => window.__B5__!.getState().enemyTypes)).toEqual([spec.id]);
+    expect(await page.evaluate(() => window.__B5__!.getState().raiderHulls)).toEqual([spec.hull]);
+  }
+});
+
+test('real Thunderbolt 3D, controls and menu preserve encounter on navigation', async ({page}) => {
+  const errors: string[] = [];
+  page.on('pageerror', e => errors.push(e.message));
+  await page.goto('?touch=0&encounter=nial&ship=thunderbolt');
+  await page.waitForFunction(() => window.__B5__?.getState().frame === 'thunderbolt-live-3d', {}, {timeout:25_000});
+  expect(await page.evaluate(() => window.__B5__!.getState())).toMatchObject({playerShip:'thunderbolt', hull:THUNDERBOLT_SPEC.hull, enemyTypes:['minbari-nial']});
+  const data = await page.evaluate(() => {
+    const s = window.__B5__!.scene as any;
+    const c = s.textures.get('thunderbolt-live-3d').getSourceImage() as HTMLCanvasElement;
+    const data=c.getContext('2d')!.getImageData(0,0,c.width,c.height).data;
+    let opaque=0;
+    for(let i=3;i<data.length;i+=4) if(data[i]>16)opaque++;
+    return {opaque, aft:s.ship.aftBells3d, fore:s.ship.foreBells3d};
+  });
+  expect(data.opaque).toBeGreaterThan(3000);
+  expect(data.aft.every(([x]:number[]) => x<0)).toBe(true);
+  expect(data.fore.every(([x]:number[]) => x>0)).toBe(true);
+  await page.keyboard.down('w');
+  await expect.poll(async()=> (await page.evaluate(()=>window.__B5__!.getState())).vx).toBeGreaterThan(5);
+  await page.keyboard.up('w');
+  // An immediate press+release must not be lost on the slower hosted GPU.
+  await page.keyboard.press('q');
+  await page.waitForFunction(()=>window.__B5__!.getState().rolling);
+  await expect.poll(async()=> (await page.evaluate(()=>window.__B5__!.getState())).rolling).toBe(false);
+  await page.locator('#ship-skin summary').click();
+  await expect(page.locator('#skin-patch-row')).toBeHidden();
+  await expect(page.locator('#player-ship')).toHaveValue('thunderbolt');
+  await page.locator('#enemy-encounter').selectOption('sentri');
+  await page.waitForURL(/encounter=sentri/);
+  await page.waitForFunction(()=>window.__B5__?.getState().enemyTypes.includes('centauri-sentri'));
+  expect(await page.evaluate(()=>window.__B5__!.getState().playerShip)).toBe('thunderbolt');
+  expect(errors).toEqual([]);
+});
+
+test('Thunderbolt GLB failure falls back to its own art, not Aurora', async ({page}) => {
+  await page.route('**/thunderbolt-web.glb', route => route.abort());
+  await page.goto('?touch=0&ship=thunderbolt&encounter=frazi');
+  await page.waitForFunction(() => window.__B5__?.getState().frame === 'thunderbolt-top');
+  await expect.poll(async()=>page.evaluate(()=> (window.__B5__!.scene as any).ship.appearanceReady)).toBe(true);
+  expect(await page.evaluate(()=>window.__B5__!.getState())).toMatchObject({playerShip:'thunderbolt',enemyTypes:['narn-frazi']});
+  await page.keyboard.down('w');
+  await expect.poll(async()=>page.evaluate(()=>window.__B5__!.getState().vx)).toBeGreaterThan(5);
+  await page.keyboard.up('w');
+});
+
+test('each new enemy uses its own silhouette, pulse artwork and hull capacity', async ({page}) => {
+  for (const spec of ENEMY_FIGHTERS.filter(s => s.id !== RAIDER_SPEC.id)) {
+    await page.goto('?touch=0&encounter='+spec.encounter);
+    await page.waitForFunction(()=>window.__B5__?.getState().raiders===1);
+    const result = await page.evaluate(({hull,gunCount}) => {
+      const s=window.__B5__!.scene as any, r=s.raiders[0];
+      r.body.reset(900,360);r.setRotation(Math.PI);r.nextGun=0;
+      // Anchor offsets are computed from the actual registered texture size.
+      const shots=[];
+      for(let i=0;i<gunCount;i++) {
+        r.nextPulse=s.time.now;
+        const p=r.fly(s.time.now,0,r.x-300,r.y);
+        if(!p)throw Error('Missing enemy pulse');
+        shots.push({x:(r.x-p.x)/r.scaleX+r.spec.textureSize/2,
+          y:(r.y-p.y)/r.scaleY+r.spec.textureSize/2,key:p.texture.key});
+        p.destroy();
+      }
+      const center=r.overlapsHull(r.x,r.y,0);
+      const empty=r.overlapsHull(r.x - 117*r.scaleX,r.y - 117*r.scaleY,0);
+      let destroyed=false;
+      for(let i=0;i<hull;i++){
+        destroyed=r.hit();
+        if(destroyed !== (i===hull-1))throw Error('Incorrect enemy hull capacity');
+      }
+      return {shots,center,empty,destroyed};
+    }, {hull:spec.hull,gunCount:spec.guns.length});
+    expect(result.center).toBe(true);
+    expect(result.empty).toBe(false);
+    expect(result.destroyed).toBe(true);
+    result.shots.forEach((shot,i)=>{
+      expect(shot.key).toBe('fighter-pulse-'+spec.id);
+      expect(shot.x).toBeCloseTo(spec.guns[i][0],4);
+      expect(shot.y).toBeCloseTo(spec.guns[i][1],4);
+    });
+  }
+});

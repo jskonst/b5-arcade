@@ -1,7 +1,8 @@
 import Phaser from 'phaser';
 import { Bullet } from '../entities/Bullet';
 import { Asteroid } from '../entities/Asteroid';
-import { Raider, RaiderPulse, RAIDER_SCORE } from '../entities/Raider';
+import { Raider, RaiderPulse } from '../entities/Raider';
+import { enemySpecForLevel, playerSpecForId } from '../utils/fighterCatalog';
 import { STARFURY_HULL_MAX } from '../utils/shipSpecs';
 import { RescuePod, RESCUE_SCORE, RESCUE_MAX_SPEED, type RescueState } from '../entities/RescuePod';
 import { PatrolTravel, type GateState } from '../entities/PatrolTravel';
@@ -36,13 +37,10 @@ import {
   STARFURY_DISPLAY_SCALE,
   STARFURY_PNG_H,
   STARFURY_PNG_W,
-  STARFURY_NOSE_OFFSET,
   STARFURY_RETRO_OFFSET,
   STARFURY_TAIL_OFFSET
 } from '../utils/starfuryModel';
 
-const SHIP_TURN = 280;
-const SHIP_THRUST = 340;
 const STRAFE_THRUST = 120;
 const STRAFE_SPEED_LIMIT = 85;
 const STRAFE_PUFF_INTERVAL = 190;
@@ -52,8 +50,6 @@ const IVANOVA_AFT_NOZZLE = (73 - 31) * STARFURY_DISPLAY_SCALE;
 const IVANOVA_FORE_NOZZLE = (121 - 73) * STARFURY_DISPLAY_SCALE;
 const BULLET_SPEED = 620;
 const FIRE_INTERVAL = 250;
-/** Two guns under the cowling: lateral offset of each muzzle from the centreline (px, display). */
-const GUN_LATERAL = 12;
 const RESPAWN_INVULN = 2000;
 const START_LIVES = 3;
 const SHIP_WRAP_MARGIN = 64;
@@ -95,6 +91,8 @@ interface PilotDebugState {
   hull: number;
   maxHull: number;
   raiderHulls: number[];
+  enemyTypes: string[];
+  playerShip: string;
   invulnerable: boolean;
   gameOver: boolean;
   bullets: number;
@@ -207,12 +205,13 @@ export class MainScene extends Phaser.Scene {
       STAR_LAYERS.forEach((key, i) => this.add.image(GAME_WIDTH / 2, GAME_HEIGHT / 2, key).setDepth(i));
     }
 
-    this.ship = new Starfury(this, GAME_WIDTH / 2, GAME_HEIGHT / 2);
+    this.ship = new Starfury(this, GAME_WIDTH / 2, GAME_HEIGHT / 2, playerSpecForId(new URLSearchParams(location.search).get('ship')));
+    this.hull = this.ship.spec.hull;
     if (this.patrol) this.cameras.main.startFollow(this.ship, true, 0.15, 0.15);
-    const skinControls = mountSkinControls(skin => this.ship.setHullSkin(skin));
+    const skinControls = mountSkinControls(skin => this.ship.setHullSkin(skin), this.ship.spec.skin);
     this.ship.on('appearance-renderer',skinControls.setRenderer);
     this.physics.world.pause();
-    const loading = this.add.text(GAME_WIDTH / 2, GAME_HEIGHT / 2, 'LOADING STARFURY…', {
+    const loading = this.add.text(GAME_WIDTH / 2, GAME_HEIGHT / 2, 'LOADING ' + this.ship.spec.label.toUpperCase() + '…', {
       fontFamily: '"Courier New", monospace', fontSize: '28px', color: '#95eaef',
       backgroundColor: '#0a1422', padding: {x: 18, y: 12}
     }).setName('ship-loading').setOrigin(0.5).setScrollFactor(0).setDepth(12);
@@ -312,6 +311,17 @@ export class MainScene extends Phaser.Scene {
       this.bufferedNudge += action.nudge;
     };
     for (const key of steeringKeys) key.on('down', queueTurn).on('up', queueTurn);
+    // Phaser clears JustDown on keyup: a quick Q/E tap may land entirely
+    // between rendered frames. Buffer the actual down edge, like A/D taps.
+    const queueDirectRoll = (dir: -1 | 1) => {
+      if (!this.ship.appearanceReady || this.gameOver || this.travel?.getState().jumping ||
+          this.ship.isRolling || this.time.now < this.rollReadyAt) return;
+      this.bufferedRoll = dir;
+    };
+    const queueQ = () => queueDirectRoll(-1);
+    const queueE = () => queueDirectRoll(1);
+    this.keys.q.on('down', queueQ);
+    this.keys.e.on('down', queueE);
 
     this.input.on('pointerdown', this.onPointerDown, this);
     this.input.on('pointerup', this.onPointerUp, this);
@@ -339,8 +349,10 @@ export class MainScene extends Phaser.Scene {
         frame: this.ship.texture.key,
         lives: this.lives,
         hull: this.hull,
-        maxHull: STARFURY_HULL_MAX,
+        maxHull: this.ship.spec.hull,
+        playerShip: this.ship.spec.id,
         raiderHulls: this.raiders.map(r => r.hull),
+        enemyTypes: this.raiders.map(r => r.spec.id),
         invulnerable: this.ship.isRolling || this.time.now < this.invulnUntil,
         gameOver: this.gameOver,
         bullets: this.bullets.length,
@@ -361,6 +373,8 @@ export class MainScene extends Phaser.Scene {
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.events.off(Phaser.Scenes.Events.POST_UPDATE, this.syncNozzles, this);
       for (const key of steeringKeys) key.off('down', queueTurn).off('up', queueTurn);
+      this.keys.q.off('down', queueQ);
+      this.keys.e.off('down', queueE);
       this.input.off('pointerdown', this.onPointerDown, this);
       this.input.off('pointerup', this.onPointerUp, this);
       this.rescuePod?.destroy();
@@ -447,20 +461,20 @@ export class MainScene extends Phaser.Scene {
     if (!this.ship.isRolling && roll === 0) {
       if (vectorActive) {
         const headingError = Phaser.Math.Angle.WrapDegrees(aimAngle - this.ship.angle);
-        const turn = Phaser.Math.Clamp(headingError, -SHIP_TURN * dt, SHIP_TURN * dt);
+        const turn = Phaser.Math.Clamp(headingError, -this.ship.spec.turnRate * dt, this.ship.spec.turnRate * dt);
         this.ship.angle += turn;
         const remaining = Math.abs(Phaser.Math.Angle.WrapDegrees(aimAngle - this.ship.angle));
         // A new stick direction turns the nose before accelerating. No sideways teleport or auto-brake.
         thrust = remaining < 12 ? aimStrength * Math.cos(Phaser.Math.DegToRad(remaining)) : 0;
       } else {
-        this.ship.angle += nudge + action.turn * SHIP_TURN * dt;
+        this.ship.angle += nudge + action.turn * this.ship.spec.turnRate * dt;
       }
     }
     // Yaw does not rotate existing velocity. A brief maneuver plume shows
     // the turn independently of forward thrust and manual strafe.
     const yaw = Phaser.Math.Angle.WrapDegrees(this.ship.angle - previousHeading);
     if (Math.abs(yaw) > 0.01 && dt > 0) {
-      this.turnJetPower = Math.sign(yaw) * Phaser.Math.Clamp(Math.abs(yaw) / (SHIP_TURN * dt), 0.2, 1);
+      this.turnJetPower = Math.sign(yaw) * Phaser.Math.Clamp(Math.abs(yaw) / (this.ship.spec.turnRate * dt), 0.2, 1);
       this.turnJetUntil = time + 115;
     }
     const turnPower = this.ship.isRolling || time >= this.turnJetUntil ? 0 :
@@ -472,8 +486,8 @@ export class MainScene extends Phaser.Scene {
     const lateralSpeed = -sin * body.velocity.x + cos * body.velocity.y;
     const sideCapacity = Phaser.Math.Clamp((STRAFE_SPEED_LIMIT - lateralSpeed * strafe) / (STRAFE_SPEED_LIMIT * 0.35), 0, 1);
     const sideAcceleration = STRAFE_THRUST * strafe * sideCapacity;
-    this.ship.setAcceleration(cos * SHIP_THRUST * thrust - sin * sideAcceleration,
-      sin * SHIP_THRUST * thrust + cos * sideAcceleration);
+    this.ship.setAcceleration(cos * this.ship.spec.thrust * thrust - sin * sideAcceleration,
+      sin * this.ship.spec.thrust * thrust + cos * sideAcceleration);
     this.nozzleState = {thrust, strafe: sideAcceleration / STRAFE_THRUST, turn: turnPower};
 
     if ((this.keys.space.isDown || touch.fire) && time - this.lastShot >= FIRE_INTERVAL) {
@@ -519,12 +533,15 @@ export class MainScene extends Phaser.Scene {
   private drawNozzles(cos: number, sin: number, thrust: number, strafe: number, turning: number, time: number): void {
     const span = this.ship.enginePodSpan;
     const ivanova = this.ship.usesIvanovaSprite;
-    const aft = ivanova ? IVANOVA_AFT_NOZZLE : STARFURY_TAIL_OFFSET;
-    const fore = ivanova ? IVANOVA_FORE_NOZZLE : STARFURY_RETRO_OFFSET;
+    const projectedAft = this.ship.aftBells3d;
+    const projectedFore = this.ship.foreBells3d;
+    const aft = !this.ship.spec.skin && projectedAft?.length ? -projectedAft[0][0] : ivanova ? IVANOVA_AFT_NOZZLE : STARFURY_TAIL_OFFSET;
+    const fore = !this.ship.spec.skin && projectedFore?.length ? projectedFore[0][0] : ivanova ? IVANOVA_FORE_NOZZLE : STARFURY_RETRO_OFFSET;
+    const podMid = this.ship.spec.skin ? 0 : (fore-aft)/2;
     const flutter = 0.92 + 0.08 * Math.sin(time / 34);
     const angle = this.ship.angle;
     const thrusting = thrust > 0.08;
-    const bells = this.ship.aftBells3d ?? (ivanova ? ivanovaAftBells(this.ship.ivanovaRollPose).map(([x, y]) => [
+    const bells = projectedAft ?? (ivanova ? ivanovaAftBells(this.ship.ivanovaRollPose).map(([x, y]) => [
       (x - STARFURY_PNG_W / 2) * STARFURY_DISPLAY_SCALE,
       (y - STARFURY_PNG_H / 2) * STARFURY_DISPLAY_SCALE
     ]) : [[-aft, -span], [-aft, span]]);
@@ -562,9 +579,9 @@ export class MainScene extends Phaser.Scene {
       const bell = reversing ? fore : -aft;
       this.engineGlow[i].setPosition(x + cos * bell, y + sin * bell).setAngle(angle)
         .setScale(0.24, 0.40).setAlpha(reversing ? 1 : 0.73).setVisible(!active);
-      this.sideGlow[i].setPosition(x, y).setAngle(angle + side * 90)
+      this.sideGlow[i].setPosition(x + cos*podMid, y + sin*podMid).setAngle(angle + side * 90)
         .setScale(0.20, 0.30).setAlpha(0.65 + pulse * 0.35).setVisible(true);
-      this.sideJet[i].setPosition(x, y).setAngle(angle + side * 90)
+      this.sideJet[i].setPosition(x + cos*podMid, y + sin*podMid).setAngle(angle + side * 90)
         .setVisible(pulse > 0.1).setAlpha(pulse)
         .setScale(phase < 45 ? 1.60 : 1.28, 1.70);
     }
@@ -574,7 +591,7 @@ export class MainScene extends Phaser.Scene {
       this.turnJet.forEach(jet => jet.setVisible(false));
       return;
     }
-    const forwardBells = this.ship.foreBells3d ?? (ivanova
+    const forwardBells = projectedFore ?? (ivanova
       ? ivanovaAftBells(this.ship.ivanovaRollPose).map(([, y]) => [fore, (y - STARFURY_PNG_H / 2) * STARFURY_DISPLAY_SCALE])
       : [[fore, -span], [fore, span]]);
     for (let i = 0; i < this.turnJet.length; i++) {
@@ -600,6 +617,7 @@ export class MainScene extends Phaser.Scene {
   }
 
   private pollKeyboardRoll(time: number): void {
+    // Retain held-key polling, including a key held across fallback readiness.
     const q = Phaser.Input.Keyboard.JustDown(this.keys.q);
     const e = Phaser.Input.Keyboard.JustDown(this.keys.e);
     const a = Phaser.Input.Keyboard.JustDown(this.keys.a);
@@ -705,10 +723,10 @@ export class MainScene extends Phaser.Scene {
     const sin = Math.sin(rad);
     const shipBody = this.ship.body as Phaser.Physics.Arcade.Body;
     // Lateral spread shrinks with the roll, like the engine pods.
-    const lateral = GUN_LATERAL * Math.max(0.15, Math.abs(Math.cos(this.ship.rollAngle)));
+    const lateral = this.ship.spec.gunSpreadPx * Math.max(0.15, Math.abs(Math.cos(this.ship.rollAngle)));
     [-1, 1].forEach((side) => {
-      const x = this.ship.x + cos * STARFURY_NOSE_OFFSET - sin * lateral * side;
-      const y = this.ship.y + sin * STARFURY_NOSE_OFFSET + cos * lateral * side;
+      const x = this.ship.x + cos * this.ship.spec.gunNosePx - sin * lateral * side;
+      const y = this.ship.y + sin * this.ship.spec.gunNosePx + cos * lateral * side;
       const bullet = new Bullet(this, x, y, shipBody.velocity.x + cos * BULLET_SPEED, shipBody.velocity.y + sin * BULLET_SPEED);
       this.bullets.push(bullet);
       playFx(this, 'muzzle', x, y, 0.4, this.ship.angle, 5).setTint(0x8ecbff).setBlendMode(Phaser.BlendModes.ADD);
@@ -793,13 +811,16 @@ export class MainScene extends Phaser.Scene {
 
   private spawnRaiders(level: number): void {
     // The introductory asteroid wave stays intact. The optional encounter starts at once.
-    const demo = new URLSearchParams(location.search).get('encounter') === 'raiders';
-    const count = level < 2 && !demo ? 0 : Math.min(1 + Math.floor(Math.max(level - 2, 0) / 3), 3);
+    const encounter = new URLSearchParams(location.search).get('encounter');
+    if (!enemySpecForLevel(level, encounter)) return;
+    const count = Math.min(1 + Math.floor(Math.max(level - 2, 0) / 3), 3);
     for (let i = 0; i < count; i++) {
       const direction = (i % 2 ? -1 : 1) * (this.patrol || this.ship.x < GAME_WIDTH / 2 ? 1 : -1);
       const x = this.patrol ? this.ship.x + direction * 400 : Phaser.Math.Clamp(this.ship.x + direction * 400, 90, GAME_WIDTH - 90);
       const y = this.patrol ? this.ship.y + (i - 1) * 155 : Phaser.Math.Clamp(this.ship.y + (i - 1) * 155, 110, GAME_HEIGHT - 100);
-      const raider = new Raider(this, x, y, i);
+      const spec = enemySpecForLevel(level, encounter, i);
+      if (!spec || !this.textures.exists(spec.asset.key)) continue;
+      const raider = new Raider(this, x, y, i, spec);
       raider.setRotation(Math.atan2(this.ship.y - y, this.ship.x - x));
       this.raiders.push(raider);
     }
@@ -835,7 +856,7 @@ export class MainScene extends Phaser.Scene {
     playFx(this, 'plasmaExplosion', raider.x, raider.y, 0.9);
     this.raiders.splice(ri, 1);
     raider.destroy();
-    this.score += RAIDER_SCORE;
+    this.score += raider.scoreValue;
     this.updateHud();
     this.checkWaveCleared();
   }
@@ -903,7 +924,7 @@ export class MainScene extends Phaser.Scene {
     }
     this.rescuePod?.resetDwell();
     this.lives -= 1;
-    this.hull = this.lives > 0 ? STARFURY_HULL_MAX : 0;
+    this.hull = this.lives > 0 ? this.ship.spec.hull : 0;
     this.updateHud();
     playFx(this, 'implosion', this.ship.x, this.ship.y, 1, 0, 7);
     if (this.lives <= 0) {
@@ -1003,7 +1024,7 @@ export class MainScene extends Phaser.Scene {
 
   private updateHud(): void {
     this.scoreText.setText(`SCORE ${this.score}`);
-    this.livesText.setText(`HULL ${this.hull}/${STARFURY_HULL_MAX}   LIVES ${this.lives}`)
+    this.livesText.setText(`HULL ${this.hull}/${this.ship.spec.hull}   LIVES ${this.lives}`)
       .setColor(this.hull <= 2 ? '#ff856f' : '#9fd8ff');
     this.levelText.setText((this.patrol ? 'SECTOR ' : 'LEVEL ') + this.level);
     this.rescueText.setText('RESCUED ' + this.rescued + ' · ' + (this.rescuePod?.getState().status === 'rescued' ? 'CAPSULE SAFE' : 'SLOW NEAR BEACON'));
