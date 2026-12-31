@@ -6,7 +6,7 @@ import { enemySpecForLevel, playerSpecForId } from '../utils/fighterCatalog';
 import { STARFURY_HULL_MAX } from '../utils/shipSpecs';
 import { RescuePod, RESCUE_SCORE, RESCUE_MAX_SPEED, type RescueState } from '../entities/RescuePod';
 import { PatrolTravel, type GateState } from '../entities/PatrolTravel';
-import { ROLL_COOLDOWN_MS, Starfury } from '../entities/Starfury';
+import { Starfury } from '../entities/Starfury';
 import {
   freshTap,
   pollDoubleTap,
@@ -327,12 +327,14 @@ export class MainScene extends Phaser.Scene {
     this.input.on('pointerup', this.onPointerUp, this);
     this.input.mouse?.disableContextMenu();
 
-    this.physics.add.overlap(this.ship, this.asteroids, this.onShipHit, undefined, this);
+    this.physics.add.overlap(this.ship, this.asteroids, this.onShipHit, (ship, a) =>
+      ship instanceof Starfury && a instanceof Asteroid && ship.overlapsAppearance(a.x,a.y,ASTEROID_RADIUS[a.size]), this);
     this.physics.add.overlap(this.bullets, this.asteroids, this.onBulletHit, undefined, this);
     this.physics.add.overlap(this.bullets, this.raiders, this.onRaiderHit, undefined, this);
     this.physics.add.overlap(this.ship, this.raiders, this.onShipHit, (ship, r) =>
       r instanceof Raider && ship instanceof Starfury && r.overlapsHull(ship.x, ship.y, 20), this);
-    this.physics.add.overlap(this.ship, this.raiderPulses, this.onRaiderPulseHit, undefined, this);
+    this.physics.add.overlap(this.ship, this.raiderPulses, this.onRaiderPulseHit, (ship, p) =>
+      ship instanceof Starfury && p instanceof RaiderPulse && ship.overlapsAppearance(p.x,p.y,5), this);
 
     this.spawnLevel(1);
 
@@ -531,6 +533,24 @@ export class MainScene extends Phaser.Scene {
   }
 
   private drawNozzles(cos: number, sin: number, thrust: number, strafe: number, turning: number, time: number): void {
+    if (this.ship.spec.propulsion) {
+      // Non-Earthforce ships have different propulsion. Do not copy Starfury
+      // retro or side nozzles onto a hull without them.
+      const bells = this.ship.aftBells3d ?? [];
+      this.exhaust.forEach((jet,i) => {
+        const bell=bells[i];
+        const active=this.ship.spec.propulsion==='rear-only' && thrust>.08 && !!bell;
+        jet.setVisible(active);
+        if (!bell || !active) return;
+        const [x,y]=bell;
+        const frame=EXHAUST_KEYS[(Math.floor(time/60)+i)%EXHAUST_KEYS.length];
+        if (jet.texture.key!==frame) jet.setTexture(frame);
+        jet.setPosition(this.ship.x+cos*x-sin*y, this.ship.y+sin*x+cos*y)
+          .setAngle(this.ship.angle+180).setScale(.9+thrust*.5,1.1);
+      });
+      for (const bank of [this.retro,this.engineGlow,this.sideGlow,this.sideJet,this.turnJet]) bank.forEach(jet=>jet.setVisible(false));
+      return;
+    }
     const span = this.ship.enginePodSpan;
     const ivanova = this.ship.usesIvanovaSprite;
     const projectedAft = this.ship.aftBells3d;
@@ -638,7 +658,7 @@ export class MainScene extends Phaser.Scene {
     this.bufferedRoll = 0;
     this.bufferedNudge = 0;
     this.ship.startRoll(time, dir);
-    this.rollReadyAt = time + ROLL_COOLDOWN_MS;
+    this.rollReadyAt = time + this.ship.rollCooldownMs;
   }
 
   private onPointerDown(p: Phaser.Input.Pointer): void {
@@ -724,12 +744,13 @@ export class MainScene extends Phaser.Scene {
     const shipBody = this.ship.body as Phaser.Physics.Arcade.Body;
     // Lateral spread shrinks with the roll, like the engine pods.
     const lateral = this.ship.spec.gunSpreadPx * Math.max(0.15, Math.abs(Math.cos(this.ship.rollAngle)));
-    [-1, 1].forEach((side) => {
-      const x = this.ship.x + cos * this.ship.spec.gunNosePx - sin * lateral * side;
-      const y = this.ship.y + sin * this.ship.spec.gunNosePx + cos * lateral * side;
-      const bullet = new Bullet(this, x, y, shipBody.velocity.x + cos * BULLET_SPEED, shipBody.velocity.y + sin * BULLET_SPEED);
+    const guns = this.ship.gunPositions ?? [[this.ship.spec.gunNosePx, -lateral], [this.ship.spec.gunNosePx, lateral]];
+    guns.forEach(([gx,gy]) => {
+      const x = this.ship.x + cos * gx - sin * gy;
+      const y = this.ship.y + sin * gx + cos * gy;
+      const bullet = new Bullet(this, x, y, shipBody.velocity.x + cos * BULLET_SPEED, shipBody.velocity.y + sin * BULLET_SPEED, this.ship.spec.pulseColor);
       this.bullets.push(bullet);
-      playFx(this, 'muzzle', x, y, 0.4, this.ship.angle, 5).setTint(0x8ecbff).setBlendMode(Phaser.BlendModes.ADD);
+      playFx(this, 'muzzle', x, y, 0.4, this.ship.angle, 5).setTint(this.ship.spec.pulseColor ?? 0x8ecbff).setBlendMode(Phaser.BlendModes.ADD);
     });
     this.lastShot = time;
   }

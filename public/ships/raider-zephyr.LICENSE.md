@@ -12,3 +12,14 @@ any software license of the game. Do not use the assets commercially. The
 upstream creator's separate grant could not be independently located.
 Babylon 5 and its fictional designs belong to their respective rights holders.
 This is a noncommercial, unofficial fan project.
+
+Additional changes: directional key lighting, subtle ambient contact shadows, and
+16 rendered poses for longitudinal roll animation. The geometry is unchanged.
+The top view retains its previous alpha silhouette. The new
+`raider-zephyr-roll.webp` is subject to the same asset licence.
+
+To regenerate:
+`blender -b --disable-autoexec -t 4 -P tools/render_raider_zephyr.py -- public/ships /tmp/zephyr-frames`
+then
+`python tools/pack_zephyr_roll.py public/ships /tmp/zephyr-frames`.
+The original GLB is the input; the intermediate `raider-zephyr-hi.png` is not shipped.

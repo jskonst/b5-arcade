@@ -3,7 +3,7 @@ import { ivanovaRollFrame, paintIvanovaRoll } from '../utils/starfuryRoll';
 import { hasIvanovaSkin, paintStarfury } from '../utils/starfurySkin';
 import { DEFAULT_HULL_SKIN, type AppearanceRenderer, type HullSkin } from '../utils/starfuryAppearance';
 import type { Starfury3D } from '../utils/starfury3d';
-import { AURORA_SPEC, type ModelAnchor, type PlayerFighterSpec } from '../utils/fighterCatalog';
+import { AURORA_SPEC, ENEMY_ROLL_FRAMES, type ModelAnchor, type PlayerFighterSpec } from '../utils/fighterCatalog';
 import {
   STARFURY_PNG_KEY,
   starfuryPodSpan
@@ -23,6 +23,8 @@ export class Starfury extends Phaser.Physics.Arcade.Sprite {
   private roll = 0;
   private levelTexture = STARFURY_PNG_KEY;
   private rollTexture: string | null = null;
+  private bakedRollKey: string | null = null;
+  private collisionAlpha: Uint8ClampedArray | null = null;
   usesIvanovaSprite = false;
   private meshRenderer: Starfury3D | null = null;
   private meshTextureKey: string | null = null;
@@ -33,6 +35,19 @@ export class Starfury extends Phaser.Physics.Arcade.Sprite {
   constructor(scene: Phaser.Scene, x: number, y: number, readonly spec: PlayerFighterSpec = AURORA_SPEC) {
     super(scene, x, y, spec.asset.key);
     this.levelTexture = spec.asset.key;
+    if (spec.asset.rollKey && scene.textures.exists(spec.asset.rollKey) &&
+        scene.textures.get(spec.asset.rollKey).has(String(ENEMY_ROLL_FRAMES - 1))) this.bakedRollKey = spec.asset.rollKey;
+    if (spec.propulsion) {
+      const canvas = document.createElement('canvas');
+      canvas.width=spec.textureWidth;canvas.height=spec.textureHeight;
+      const ctx=canvas.getContext('2d',{willReadFrequently:true});
+      if (ctx) {
+        ctx.drawImage(this.texture.getSourceImage() as HTMLImageElement,0,0,canvas.width,canvas.height);
+        const rgba=ctx.getImageData(0,0,canvas.width,canvas.height).data;
+        this.collisionAlpha=new Uint8ClampedArray(canvas.width*canvas.height);
+        for (let i=0;i<this.collisionAlpha.length;i++) this.collisionAlpha[i]=rgba[4*i+3];
+      }
+    }
     this.setDepth(5).setVisible(false);
     this.setScale(this.spec.displayScale);
     scene.add.existing(this);
@@ -49,6 +64,13 @@ export class Starfury extends Phaser.Physics.Arcade.Sprite {
       this.applyRoll(this.roll);
       this.changeAppearanceRenderer('2d');
     };
+    // A render-only ship uses a complete pre-rendered atlas. Defer the event
+    // until the scene has installed its loading/physics listeners.
+    if (!spec.asset.model) {
+      scene.events.once(Phaser.Scenes.Events.SHUTDOWN, () => { cancelled = true; });
+      queueMicrotask(useFallback);
+      return;
+    }
     // Never leave an invisible ship waiting on a stalled model request.
     const timeout = window.setTimeout(() => {
       load.abort();
@@ -93,8 +115,28 @@ export class Starfury extends Phaser.Physics.Arcade.Sprite {
     return this;
   }
 
+  /** Keep the arcade circle as broad phase but don't hit empty space around
+   * irregular playable alien ships. A rolling player is already invulnerable. */
+  overlapsAppearance(x: number, y: number, radius: number): boolean {
+    if (!this.collisionAlpha || this.isRolling) return true;
+    const dx=x-this.x,dy=y-this.y,c=Math.cos(this.rotation),s=Math.sin(this.rotation);
+    const w=this.spec.textureWidth,h=this.spec.textureHeight,k=this.spec.displayScale;
+    const px=(dx*c+dy*s)/k+w/2,py=(-dx*s+dy*c)/k+h/2,r=Math.max(0,radius/k),r2=r*r;
+    if (!r) {
+      const u=Math.floor(px),v=Math.floor(py);
+      return u>=0 && u<w && v>=0 && v<h && this.collisionAlpha[v*w+u]>16;
+    }
+    for (let v=Math.max(0,Math.floor(py-r));v<=Math.min(h-1,Math.ceil(py+r));v++)
+      for (let u=Math.max(0,Math.floor(px-r));u<=Math.min(w-1,Math.ceil(px+r));u++)
+        if (this.collisionAlpha[v*w+u]>16 && (u+.5-px)**2+(v+.5-py)**2<=r2) return true;
+    return false;
+  }
+
   /** Current roll angle in radians (0 = level). */
   get ivanovaRollPose(): number { return this.rollTexture ? ivanovaRollFrame(this.roll) : 0; }
+
+  get rollDurationMs(): number { return this.spec.rollDurationMs ?? ROLL_MS; }
+  get rollCooldownMs(): number { return Math.max(ROLL_COOLDOWN_MS, this.rollDurationMs + 360); }
 
   get rollAngle(): number {
     return this.roll;
@@ -118,15 +160,21 @@ export class Starfury extends Phaser.Physics.Arcade.Sprite {
       ? this.meshRenderer.foreBells() : this.spec.skin ? null : this.projectFallbackBells(this.spec.fore);
   }
 
-  private projectFallbackBells(anchors: readonly ModelAnchor[]): [number, number][] {
+  get gunPositions(): [number, number][] | null {
+    return this.spec.guns ? this.projectFallbackBells(this.spec.guns, false) : null;
+  }
+
+  private projectFallbackBells(anchors: readonly ModelAnchor[], dedupe = true): [number, number][] {
     // The top-view fallback rotates the same model-space bank around +X.
     const {halfWidth,halfHeight} = this.spec.camera, {textureWidth,textureHeight,displayScale} = this.spec;
-    const c = Math.cos(this.roll), s = Math.sin(this.roll);
+    const roll = this.bakedRollKey && !(this.meshRenderer && !this.meshRenderer.failed && this.texture.key === this.meshTextureKey)
+      ? this.bakedFrame * 2 * Math.PI / ENEMY_ROLL_FRAMES : this.roll;
+    const c = Math.cos(roll), s = Math.sin(roll);
     const points = anchors.map(([x,y,z]): [number,number] => [
       x / halfWidth * textureWidth / 2 * displayScale,
       -(y*c-z*s) / halfHeight * textureHeight / 2 * displayScale
     ]);
-    return points.filter(([x,y],i) => points.slice(0,i).every(([u,v]) => Math.hypot(u-x,v-y)>2.8));
+    return dedupe ? points.filter(([x,y],i) => points.slice(0,i).every(([u,v]) => Math.hypot(u-x,v-y)>2.8)) : points;
   }
 
   get appearanceReady(): boolean { return this.appearanceRenderer !== 'loading'; }
@@ -139,6 +187,11 @@ export class Starfury extends Phaser.Physics.Arcade.Sprite {
     this.emit('appearance-renderer',mode);
   }
 
+  private get bakedFrame(): number {
+    const step = Math.round(this.roll * ENEMY_ROLL_FRAMES / (2 * Math.PI));
+    return (step % ENEMY_ROLL_FRAMES + ENEMY_ROLL_FRAMES) % ENEMY_ROLL_FRAMES;
+  }
+
   /** Animate genuine bank angles, or squash the classic sprite if the sheet is unavailable. */
   private applyRoll(roll: number): void {
     this.roll = roll;
@@ -146,6 +199,15 @@ export class Starfury extends Phaser.Physics.Arcade.Sprite {
       this.setScale(this.spec.displayScale);
       if (this.texture.key !== this.meshTextureKey) this.setTexture(this.meshTextureKey);
       this.changeAppearanceRenderer('3d');
+      return;
+    }
+    if (this.bakedRollKey) {
+      const frame = this.bakedFrame;
+      this.setScale(this.spec.displayScale);
+      if (frame) {
+        if (this.texture.key !== this.bakedRollKey || Number(this.frame.name) !== frame) this.setTexture(this.bakedRollKey, frame);
+      } else if (this.texture.key !== this.levelTexture) this.setTexture(this.levelTexture);
+      if (this.meshRenderer?.failed) this.changeAppearanceRenderer('2d');
       return;
     }
     const frame = this.ivanovaRollPose;
@@ -188,7 +250,7 @@ export class Starfury extends Phaser.Physics.Arcade.Sprite {
       if (this.meshRenderer?.failed && this.texture.key === this.meshTextureKey) this.applyRoll(0);
       return false;
     }
-    const t = (time - this.rollStart) / ROLL_MS;
+    const t = (time - this.rollStart) / this.rollDurationMs;
     if (t >= 1) {
       this.rolling = false;
       this.progress = 0;

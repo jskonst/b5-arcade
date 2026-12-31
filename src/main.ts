@@ -2,7 +2,7 @@ import Phaser from 'phaser';
 import { BootScene } from './scenes/BootScene';
 import { MainScene } from './scenes/MainScene';
 import { GAME_WIDTH, GAME_HEIGHT } from './utils/textures';
-import { ENEMY_FIGHTERS, playerSpecForId } from './utils/fighterCatalog';
+import { ENEMY_FIGHTERS, PLAYER_FIGHTERS, playerSpecForId } from './utils/fighterCatalog';
 
 const config: Phaser.Types.Core.GameConfig = {
   type: Phaser.AUTO,
@@ -39,6 +39,13 @@ for (const mode of ['arcade', 'patrol'] as const) {
 
 const fighterSelect = document.querySelector<HTMLSelectElement>('#player-ship');
 if (fighterSelect) {
+  fighterSelect.replaceChildren();
+  for (const spec of PLAYER_FIGHTERS) {
+    const option = document.createElement('option');
+    option.value = spec.id;
+    option.textContent = spec.id === 'aurora' ? 'Aurora · Earth' : spec.id === 'thunderbolt' ? 'Thunderbolt · Earth' : spec.label + ' · ' + spec.faction;
+    fighterSelect.append(option);
+  }
   fighterSelect.value = playerSpecForId(new URLSearchParams(location.search).get('ship')).id;
   fighterSelect.addEventListener('change', () => {
     const url = new URL(location.href);
