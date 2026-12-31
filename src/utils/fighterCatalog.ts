@@ -7,7 +7,7 @@ export interface EnemyFighterSpec {
   readonly label: string;
   readonly faction: string;
   readonly encounter: string;
-  readonly asset: { readonly key: string; readonly image: string; readonly model?: string; readonly notice: string };
+  readonly asset: { readonly key: string; readonly image: string; readonly model?: string; readonly roll?: string; readonly notice: string };
   readonly lengthM: number;
   readonly spanM: number;
   readonly textureSize: number;
@@ -19,6 +19,8 @@ export interface EnemyFighterSpec {
   readonly drives: readonly Anchor[];
   readonly hull: number;
   readonly turnRate: number;
+  readonly rollDurationMs?: number;
+  readonly rollPeriodMs?: number;
   readonly approachSpeed: number;
   readonly retreatSpeed: number;
   readonly lateralSpeed: number;
@@ -45,34 +47,34 @@ export const RAIDER_SPEC: EnemyFighterSpec = {
 // permits non-profit pictures/animations with credit, not distribution of modified 3D files.
 export const NIAL_SPEC: EnemyFighterSpec = {
   id: 'minbari-nial', label: 'Nial', faction: 'Minbari', encounter: 'nial',
-  asset: {key: 'nial-kane-top', image: 'nial-kane-top.png', notice: 'kane-fighters.NOTICE.md'},
+  asset: {key: 'nial-kane-top', image: 'nial-kane-top.png', roll: 'nial-kane-roll.webp', notice: 'kane-fighters.NOTICE.md'},
   lengthM: 22, spanM: 22 * 9.047012 / 17.68737,
   textureSize: 256, visibleLengthPx: 201, broadRadiusPx: 116,
   hullOutline: [[28,125],[76,119],[108,110],[148,93],[196,78],[204,76],[228,81],[228,175],[204,179],[196,177],[148,162],[108,145],[76,137],[28,131]],
   alphaCollision: true, guns: [[226,85],[226,128],[226,171]],
   drives: [], // Minbari use gravimetric propulsion, not Raider-style aft jets.
-  hull: 7, turnRate: 165, approachSpeed: 145, retreatSpeed: 105, lateralSpeed: 82, shotIntervalMs: 2000,
+  hull: 7, turnRate: 165, rollDurationMs: 1000, rollPeriodMs: 6500, approachSpeed: 145, retreatSpeed: 105, lateralSpeed: 82, shotIntervalMs: 2000,
   pulseColor: 0x88fa8f, driveColor: 0xffffff, score: 360, firstLevel: 3,
 };
 export const FRAZI_SPEC: EnemyFighterSpec = {
   id: 'narn-frazi', label: 'Frazi', faction: 'Narn', encounter: 'frazi',
-  asset: {key: 'frazi-kane-top', image: 'frazi-kane-top.png', notice: 'kane-fighters.NOTICE.md'},
+  asset: {key: 'frazi-kane-top', image: 'frazi-kane-top.png', roll: 'frazi-kane-roll.webp', notice: 'kane-fighters.NOTICE.md'},
   lengthM: 15.8, spanM: 15.8 * 6.9 / 15.470066,
   textureSize: 256, visibleLengthPx: 201, broadRadiusPx: 116,
   hullOutline: [[28,103],[68,92],[116,83],[140,83],[188,91],[228,99],[228,157],[188,164],[140,172],[116,172],[68,163],[28,152]],
   alphaCollision: true, guns: [[220,108],[220,148]], drives: [[58,107],[58,149]],
-  hull: 6, turnRate: 100, approachSpeed: 92, retreatSpeed: 70, lateralSpeed: 52, shotIntervalMs: 2300,
+  hull: 6, turnRate: 100, rollDurationMs: 1500, rollPeriodMs: 8500, approachSpeed: 92, retreatSpeed: 70, lateralSpeed: 52, shotIntervalMs: 2300,
   pulseColor: 0xff9d60, driveColor: 0xffffff, score: 280, firstLevel: 4,
 };
 
 export const SENTRI_SPEC: EnemyFighterSpec = {
   id: 'centauri-sentri', label: 'Sentri', faction: 'Centauri', encounter: 'sentri',
-  asset: {key: 'sentri-original-top', image: 'sentri-original-top.png', model: 'sentri-original.glb', notice: 'sentri-original.NOTICE.md'},
+  asset: {key: 'sentri-original-top', image: 'sentri-original-top.png', model: 'sentri-original.glb', roll: 'sentri-original-roll.webp', notice: 'sentri-original.NOTICE.md'},
   lengthM: 22.25, spanM: 22.25 * 228 / 176,
   textureSize: 256, visibleLengthPx: 176, broadRadiusPx: 147,
   hullOutline: [[40,128],[52,98],[77,77],[124,47],[217,13],[171,62],[146,98],[174,128],[146,158],[171,194],[217,242],[124,209],[77,179],[52,158]],
   alphaCollision: true, guns: [[167,84],[167,172]], drives: [[47,112],[47,144]],
-  hull: 4, turnRate: 140, approachSpeed: 128, retreatSpeed: 92, lateralSpeed: 72, shotIntervalMs: 1800,
+  hull: 4, turnRate: 140, rollDurationMs: 1100, rollPeriodMs: 7200, approachSpeed: 128, retreatSpeed: 92, lateralSpeed: 72, shotIntervalMs: 1800,
   pulseColor: 0xffd26c, driveColor: 0xffffff, score: 300, firstLevel: 5,
 };
 
@@ -145,3 +147,6 @@ export function anchorInWorld(spec: EnemyFighterSpec, [x, y]: Anchor): Anchor {
   const scale = enemyScale(spec), center = spec.textureSize / 2;
   return [(x - center) * scale, (y - center) * scale];
 }
+
+export const ENEMY_ROLL_FRAMES = 16;
+export const enemyRollTextureKey = (spec: EnemyFighterSpec): string => spec.asset.key + "-roll";

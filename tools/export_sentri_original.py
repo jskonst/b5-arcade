@@ -6,6 +6,7 @@ See public/ships/sentri-original.NOTICE.md.
 """
 import bpy
 import math
+import sys
 from pathlib import Path
 from mathutils import Vector
 
@@ -118,7 +119,9 @@ for s in [-1,1]:
 # Convert the parametric panel curves before export.
 bpy.ops.object.select_all(action='SELECT')
 bpy.ops.object.convert(target='MESH')
-bpy.ops.export_scene.gltf(filepath=str(OUT/'sentri-original.glb'),export_format='GLB',use_selection=True,export_yup=False,export_normals=True,export_cameras=False,export_lights=False)
+args = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
+if not args:
+    bpy.ops.export_scene.gltf(filepath=str(OUT/'sentri-original.glb'),export_format='GLB',use_selection=True,export_yup=False,export_normals=True,export_cameras=False,export_lights=False)
 scene=bpy.context.scene
 bpy.ops.object.camera_add(location=(0,0,6));cam=bpy.context.object
 cam.data.type='ORTHO';cam.data.ortho_scale=3.10;cam.rotation_euler=(0,0,0);scene.camera=cam
@@ -130,4 +133,9 @@ scene.render.engine='CYCLES';scene.cycles.samples=48;scene.cycles.use_denoising=
 scene.render.resolution_x=256;scene.render.resolution_y=256;scene.render.resolution_percentage=100
 scene.render.film_transparent=True;scene.render.image_settings.file_format='PNG';scene.render.image_settings.color_mode='RGBA'
 scene.render.filepath=str(OUT/'sentri-original-top.png')
-bpy.ops.render.render(write_still=True)
+if len(args) == 2 and args[0] == '--roll-dir':
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from render_roll_frames import render_roll_frames
+    render_roll_frames(scene, args[1])
+else:
+    bpy.ops.render.render(write_still=True)

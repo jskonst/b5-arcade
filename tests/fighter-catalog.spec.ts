@@ -7,7 +7,7 @@ test('catalog includes only shippable, locally attributed craft', () => {
   expect(new Set(ENEMY_FIGHTERS.map(s => s.asset.key)).size).toBe(ENEMY_FIGHTERS.length);
   expect(new Set(ENEMY_FIGHTERS.map(s => s.encounter)).size).toBe(ENEMY_FIGHTERS.length);
   for (const spec of ENEMY_FIGHTERS) {
-    for (const path of [spec.asset.image, spec.asset.model, spec.asset.notice].filter((p): p is string => !!p)) {
+    for (const path of [spec.asset.image, spec.asset.model, spec.asset.roll, spec.asset.notice].filter((p): p is string => !!p)) {
       expect(existsSync('public/ships/' + path), path).toBe(true);
     }
     expect(spec.guns.length).toBeGreaterThan(0);
@@ -130,4 +130,58 @@ test('each new enemy uses its own silhouette, pulse artwork and hull capacity', 
       expect(shot.y).toBeCloseTo(spec.guns[i][1],4);
     });
   }
+});
+
+
+test('new enemy craft perform a genuine longitudinal roll and return to top art', async ({page}) => {
+  for (const spec of ENEMY_FIGHTERS.filter(s => s.asset.roll)) {
+    await page.goto('?touch=0&encounter='+spec.encounter);
+    await page.waitForFunction(()=>window.__B5__?.getState().raiders===1);
+    const result = await page.evaluate(() => {
+      const s=window.__B5__!.scene as any, r=s.raiders[0];
+      const start=s.time.now;
+      r.nextRoll=start;
+      r.updateRoll(start);
+      const poses=[];
+      for (const fraction of [.125,.25,.5,.75,.875,1]) {
+        r.updateRoll(start+r.spec.rollDurationMs*fraction);
+        const frame=r.frame;
+        const canvas=document.createElement('canvas');canvas.width=canvas.height=256;
+        const ctx=canvas.getContext('2d')!;
+        ctx.drawImage(frame.source.image,frame.cutX,frame.cutY,frame.cutWidth,frame.cutHeight,0,0,256,256);
+        const alpha=ctx.getImageData(0,0,256,256).data;
+        let count=0, mismatch=0;
+        const c=Math.cos(r.rotation),sin=Math.sin(r.rotation);
+        for(let y=2;y<256;y+=4)for(let x=2;x<256;x+=4) {
+          const solid=alpha[4*(y*256+x)+3]>16;
+          if(solid)count++;
+          const lx=(x+.5-128)*r.scaleX,ly=(y+.5-128)*r.scaleY;
+          if(r.overlapsHull(r.x+c*lx-sin*ly,r.y+sin*lx+c*ly,0)!==solid)mismatch++;
+        }
+        poses.push({key:r.texture.key, frame:r.rollFrame, count, mismatch, radius:r.body.radius});
+      }
+      return {poses,base:r.spec.asset.key,angle:r.rotation};
+    });
+    expect(result.poses.slice(0,5).map(p=>p.frame)).toEqual([2,4,8,12,14]);
+    expect(result.poses.slice(0,5).every(p=>p.key===result.base+'-roll')).toBe(true);
+    expect(result.poses[5]).toMatchObject({key:result.base,frame:0});
+    expect(new Set(result.poses.map(p=>p.count)).size).toBeGreaterThan(2);
+    expect(result.poses.every(p=>p.mismatch===0 && p.radius===result.poses[0].radius)).toBe(true);
+    // Normal scene update triggers another roll on schedule, without user input.
+    await page.evaluate(()=>{const s=window.__B5__!.scene as any;s.raiders[0].nextRoll=s.time.now;});
+    await page.waitForFunction(()=> (window.__B5__!.scene as any).raiders[0].rollFrame!==0);
+  }
+});
+
+test('missing enemy roll atlas leaves normal turning intact', async ({page}) => {
+  await page.route('**/sentri-original-roll.webp',r=>r.abort());
+  await page.goto('?touch=0&encounter=sentri');
+  await page.waitForFunction(()=>window.__B5__?.getState().raiders===1);
+  const state=await page.evaluate(()=>{
+    const s=window.__B5__!.scene as any,r=s.raiders[0];
+    r.setRotation(0);r.nextRoll=0;r.fly(5000,100,r.x,r.y+300);
+    return {key:r.texture.key,frame:r.rollFrame,angle:r.rotation};
+  });
+  expect(state).toMatchObject({key:'sentri-original-top',frame:0});
+  expect(state.angle).toBeGreaterThan(0);
 });
