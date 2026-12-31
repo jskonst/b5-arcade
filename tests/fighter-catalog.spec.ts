@@ -70,8 +70,9 @@ test('real Thunderbolt 3D, controls and menu preserve encounter on navigation', 
   await page.keyboard.down('w');
   await expect.poll(async()=> (await page.evaluate(()=>window.__B5__!.getState())).vx).toBeGreaterThan(5);
   await page.keyboard.up('w');
+  // An immediate press+release must not be lost on the slower hosted GPU.
   await page.keyboard.press('q');
-  await expect.poll(async()=> (await page.evaluate(()=>window.__B5__!.getState())).rolling).toBe(true);
+  await page.waitForFunction(()=>window.__B5__!.getState().rolling);
   await expect.poll(async()=> (await page.evaluate(()=>window.__B5__!.getState())).rolling).toBe(false);
   await page.locator('#ship-skin summary').click();
   await expect(page.locator('#skin-patch-row')).toBeHidden();

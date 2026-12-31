@@ -311,6 +311,17 @@ export class MainScene extends Phaser.Scene {
       this.bufferedNudge += action.nudge;
     };
     for (const key of steeringKeys) key.on('down', queueTurn).on('up', queueTurn);
+    // Phaser clears JustDown on keyup: a quick Q/E tap may land entirely
+    // between rendered frames. Buffer the actual down edge, like A/D taps.
+    const queueDirectRoll = (dir: -1 | 1) => {
+      if (!this.ship.appearanceReady || this.gameOver || this.travel?.getState().jumping ||
+          this.ship.isRolling || this.time.now < this.rollReadyAt) return;
+      this.bufferedRoll = dir;
+    };
+    const queueQ = () => queueDirectRoll(-1);
+    const queueE = () => queueDirectRoll(1);
+    this.keys.q.on('down', queueQ);
+    this.keys.e.on('down', queueE);
 
     this.input.on('pointerdown', this.onPointerDown, this);
     this.input.on('pointerup', this.onPointerUp, this);
@@ -362,6 +373,8 @@ export class MainScene extends Phaser.Scene {
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.events.off(Phaser.Scenes.Events.POST_UPDATE, this.syncNozzles, this);
       for (const key of steeringKeys) key.off('down', queueTurn).off('up', queueTurn);
+      this.keys.q.off('down', queueQ);
+      this.keys.e.off('down', queueE);
       this.input.off('pointerdown', this.onPointerDown, this);
       this.input.off('pointerup', this.onPointerUp, this);
       this.rescuePod?.destroy();
@@ -604,6 +617,7 @@ export class MainScene extends Phaser.Scene {
   }
 
   private pollKeyboardRoll(time: number): void {
+    // Retain held-key polling, including a key held across fallback readiness.
     const q = Phaser.Input.Keyboard.JustDown(this.keys.q);
     const e = Phaser.Input.Keyboard.JustDown(this.keys.e);
     const a = Phaser.Input.Keyboard.JustDown(this.keys.a);
