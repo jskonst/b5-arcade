@@ -6,3 +6,5 @@
 - Babylon 5 and the fictional Sentri design remain the property of their respective rights holders. Unofficial noncommercial fan project.
 - Length 22.25 m follows the linked reference; span is inferred from this rendered model's proportions. Hull, speed and other behavior are arcade balance choices.
 - Art source: `sentri-original.glb`, `sentri-original-top.png`. Regenerate with the Blender script.
+
+The roll atlas is 16 rendered poses of the same original model. Regenerate with `blender -b --disable-autoexec -t 4 -P tools/export_sentri_original.py -- --roll-dir /tmp/frames`, copy the top PNG to `/tmp/frames/00.png`, then use `tools/pack_roll_atlas.py`.

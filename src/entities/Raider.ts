@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { RAIDER_SPEC, ENEMY_FIGHTERS, enemyScale, anchorInWorld, type EnemyFighterSpec } from '../utils/fighterCatalog';
+import { RAIDER_SPEC, ENEMY_FIGHTERS, enemyScale, anchorInWorld, ENEMY_ROLL_FRAMES, enemyRollTextureKey, type Anchor, type EnemyFighterSpec } from '../utils/fighterCatalog';
 
 export const RAIDER_KEY = RAIDER_SPEC.asset.key;
 export const RAIDER_SCALE = enemyScale(RAIDER_SPEC);
@@ -11,17 +11,17 @@ const alphaByTexture = new WeakMap<object, Uint8ClampedArray>();
 function pulseTextureKey(spec: EnemyFighterSpec): string {
   return spec.id === RAIDER_SPEC.id ? RAIDER_SHOT_KEY : 'fighter-pulse-' + spec.id;
 }
-function buildAlpha(texture: Phaser.Textures.Texture, size: number): Uint8ClampedArray {
-  const cached = alphaByTexture.get(texture);
+function buildAlpha(frame: Phaser.Textures.Frame, size: number): Uint8ClampedArray {
+  const cached = alphaByTexture.get(frame);
   if (cached) return cached;
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = size;
   const ctx = canvas.getContext('2d', {willReadFrequently: true})!;
-  ctx.drawImage(texture.getSourceImage() as HTMLImageElement, 0, 0, size, size);
+  ctx.drawImage(frame.source.image as HTMLImageElement, frame.cutX, frame.cutY, frame.cutWidth, frame.cutHeight, 0, 0, size, size);
   const rgba = ctx.getImageData(0, 0, size, size).data;
   const alpha = new Uint8ClampedArray(size * size);
   for (let i=0; i<alpha.length; i++) alpha[i] = rgba[i*4+3];
-  alphaByTexture.set(texture, alpha);
+  alphaByTexture.set(frame, alpha);
   return alpha;
 }
 
@@ -30,7 +30,11 @@ export class Raider extends Phaser.Physics.Arcade.Image {
   private hitPoints: number;
   private readonly hullPoints: Phaser.Geom.Point[];
   private readonly hullPolygon: Phaser.Geom.Polygon;
-  private readonly alphaMask: Uint8ClampedArray | null;
+  private alphaMask: Uint8ClampedArray | null;
+  private nextRoll: number;
+  private rollStart: number | null = null;
+  private rollFrame = 0;
+  private readonly rollKey: string | null;
   get scoreValue(): number { return this.spec.score; }
   get hull(): number { return this.hitPoints; }
   private nextPulse: number;
@@ -43,7 +47,7 @@ export class Raider extends Phaser.Physics.Arcade.Image {
     this.hitPoints = spec.hull;
     this.hullPoints = spec.hullOutline.map(([u, v]) => new Phaser.Geom.Point(u, v));
     this.hullPolygon = new Phaser.Geom.Polygon(this.hullPoints);
-    this.alphaMask = spec.alphaCollision ? buildAlpha(this.texture, spec.textureSize) : null;
+    this.alphaMask = spec.alphaCollision ? buildAlpha(this.frame, spec.textureSize) : null;
     this.setName(spec.id).setScale(enemyScale(spec)).setDepth(5).setAngle(180);
     scene.add.existing(this);
     scene.physics.add.existing(this);
@@ -52,12 +56,16 @@ export class Raider extends Phaser.Physics.Arcade.Image {
     body.setAllowGravity(false).setCircle(radius, offset, offset);
     this.nextPulse = scene.time.now + 1800 + index * 400;
     this.orbitSign = index % 2 ? -1 : 1;
+    const rollKey = enemyRollTextureKey(spec);
+    this.rollKey = spec.asset.roll && scene.textures.exists(rollKey) ? rollKey : null;
+    this.nextRoll = scene.time.now + 3500 + index * 650;
     this.drives = spec.drives.map(() => scene.add.image(x, y, DRIVE_KEY).setOrigin(0, .5).setDepth(4.9).setTint(spec.driveColor));
     scene.events.on(Phaser.Scenes.Events.POST_UPDATE, this.syncDrives, this);
   }
 
   /** Arcade flight only: weave at a comfortable visible range, then launch a slow visible pulse. */
   fly(time: number, delta: number, targetX: number, targetY: number): RaiderPulse | null {
+    this.updateRoll(time);
     const dx = targetX - this.x, dy = targetY - this.y;
     const distance = Math.hypot(dx, dy);
     const angle = Math.atan2(dy, dx);
@@ -69,11 +77,44 @@ export class Raider extends Phaser.Physics.Arcade.Image {
     if (time < this.nextPulse || distance < 100 || distance > 430 || Math.abs(Phaser.Math.Angle.Wrap(angle - this.rotation)) > .20) return null;
     this.nextPulse = time + this.spec.shotIntervalMs;
     // Alternate the configured muzzle anchors, one visible charge per shot.
-    const [gx, gy] = anchorInWorld(this.spec, this.spec.guns[this.nextGun]);
+    const [gx, gy] = this.projectAnchor(this.spec.guns[this.nextGun]);
     this.nextGun = (this.nextGun + 1) % this.spec.guns.length;
     const c = Math.cos(this.rotation), s = Math.sin(this.rotation);
     return new RaiderPulse(this.scene, this.x + c * gx - s * gy,
       this.y + s * gx + c * gy, this.rotation, pulseTextureKey(this.spec));
+  }
+
+  /** The sprite frames are genuine orthographic renders of a longitudinal roll.
+   * Reuse the same arcade body; only the projected silhouette and visual anchors change.
+   */
+  private updateRoll(time: number): void {
+    if (!this.rollKey || !this.spec.rollDurationMs || !this.spec.rollPeriodMs) return;
+    if (this.rollStart === null && time >= this.nextRoll) this.rollStart = time;
+    if (this.rollStart === null) return;
+    const progress = (time - this.rollStart) / this.spec.rollDurationMs;
+    if (progress >= 1) {
+      this.rollStart = null;
+      this.nextRoll = time + this.spec.rollPeriodMs;
+      this.setRollFrame(0);
+      return;
+    }
+    const step = Math.round(progress * ENEMY_ROLL_FRAMES);
+    this.setRollFrame((step * this.orbitSign + ENEMY_ROLL_FRAMES) % ENEMY_ROLL_FRAMES);
+  }
+
+  private setRollFrame(frame: number): void {
+    if (frame === this.rollFrame || !this.rollKey) return;
+    this.rollFrame = frame;
+    if (frame === 0) this.setTexture(this.spec.asset.key);
+    else this.setTexture(this.rollKey, frame);
+    if (this.spec.alphaCollision) this.alphaMask = buildAlpha(this.frame, this.spec.textureSize);
+  }
+
+  private projectAnchor(anchor: Anchor): Anchor {
+    const [x, y] = anchorInWorld(this.spec, anchor);
+    // Catalog anchors are measured in the top image; project the craft's
+    // mid-plane instead of leaving laterally displaced effects in empty space.
+    return [x, y * Math.cos(this.rollFrame * 2 * Math.PI / ENEMY_ROLL_FRAMES)];
   }
 
   private syncDrives(time: number): void {
@@ -82,7 +123,7 @@ export class Raider extends Phaser.Physics.Arcade.Image {
     const moving = this.visible && (this.body as Phaser.Physics.Arcade.Body).velocity.length() > 5;
     this.drives.forEach((drive, i) => {
       // Rear drive outlets measured in the credited top view, relative to sprite center.
-      const [lx, ly] = anchorInWorld(this.spec, this.spec.drives[i]);
+      const [lx, ly] = this.projectAnchor(this.spec.drives[i]);
       drive.setPosition(this.x + c * lx - s * ly, this.y + s * lx + c * ly)
         .setRotation(this.rotation + Math.PI)
         .setScale(.8 + .12 * Math.sin(time / 55 + i), .9)

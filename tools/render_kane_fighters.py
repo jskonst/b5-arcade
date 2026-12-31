@@ -14,7 +14,8 @@ from pathlib import Path
 from collections import defaultdict
 from mathutils import Vector
 
-name, archive = sys.argv[sys.argv.index('--') + 1:]
+args = sys.argv[sys.argv.index('--') + 1:]
+name, archive = args[:2]
 archive = Path(archive)
 specs = {
     'nial': ('c1fdc229ec9cbf3be756f13b164473173311897d89f415a9f3f7b8e34d1df418', 'minbfght.dxf'),
@@ -147,6 +148,11 @@ scene.render.image_settings.file_format='PNG'
 scene.render.image_settings.color_mode='RGBA'
 out=Path(__file__).resolve().parents[1]/'public'/'ships'
 scene.render.filepath=str(out/f'{name}-kane-top.png')
-bpy.ops.render.render(write_still=True)
+if len(args) == 4 and args[2] == '--roll-dir':
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from render_roll_frames import render_roll_frames
+    render_roll_frames(scene, args[3])
+else:
+    bpy.ops.render.render(write_still=True)
 print('Original bounds', lo, hi)
 print('Rendered PNG only:',scene.render.filepath)

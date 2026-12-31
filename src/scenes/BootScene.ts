@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { makeRaiderPulseTexture } from '../entities/Raider';
-import { ENEMY_FIGHTERS, THUNDERBOLT_SPEC, playerSpecForId } from '../utils/fighterCatalog';
+import { ENEMY_FIGHTERS, THUNDERBOLT_SPEC, playerSpecForId, enemyRollTextureKey } from '../utils/fighterCatalog';
 import {
   makeAsteroidTextures,
   makeBulletTexture,
@@ -19,7 +19,12 @@ export class BootScene extends Phaser.Scene {
 
   preload(): void {
     preloadFx(this);
-    for (const spec of ENEMY_FIGHTERS) this.load.image(spec.asset.key, `${import.meta.env.BASE_URL}ships/${spec.asset.image}`);
+    for (const spec of ENEMY_FIGHTERS) {
+      this.load.image(spec.asset.key, `${import.meta.env.BASE_URL}ships/${spec.asset.image}`);
+      if (spec.asset.roll) this.load.spritesheet(enemyRollTextureKey(spec), `${import.meta.env.BASE_URL}ships/${spec.asset.roll}`, {
+        frameWidth: spec.textureSize, frameHeight: spec.textureSize
+      });
+    }
     if (playerSpecForId(new URLSearchParams(location.search).get('ship')).id === 'thunderbolt') {
       this.load.image(THUNDERBOLT_SPEC.asset.key, import.meta.env.BASE_URL + 'ships/' + THUNDERBOLT_SPEC.asset.image);
       return;
