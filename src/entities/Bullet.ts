@@ -1,11 +1,12 @@
 import Phaser from 'phaser';
-import { BULLET_KEY } from '../utils/textures';
+import { BULLET_KEY, COLORED_BULLET_KEY } from '../utils/textures';
 
 export class Bullet extends Phaser.Physics.Arcade.Image {
   lifetime = 1500;
 
-  constructor(scene: Phaser.Scene, x: number, y: number, vx: number, vy: number) {
-    super(scene, x, y, BULLET_KEY);
+  constructor(scene: Phaser.Scene, x: number, y: number, vx: number, vy: number, color?: number) {
+    super(scene, x, y, color === undefined ? BULLET_KEY : COLORED_BULLET_KEY);
+    if (color !== undefined) this.setTint(color);
     this.setDepth(6);
     scene.add.existing(this);
     scene.physics.add.existing(this);

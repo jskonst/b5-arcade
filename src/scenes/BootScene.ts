@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { makeRaiderPulseTexture } from '../entities/Raider';
-import { ENEMY_FIGHTERS, THUNDERBOLT_SPEC, playerSpecForId, enemyRollTextureKey } from '../utils/fighterCatalog';
+import { ENEMY_FIGHTERS, playerSpecForId, enemyRollTextureKey } from '../utils/fighterCatalog';
 import {
   makeAsteroidTextures,
   makeBulletTexture,
@@ -25,8 +25,15 @@ export class BootScene extends Phaser.Scene {
         frameWidth: spec.textureSize, frameHeight: spec.textureSize
       });
     }
-    if (playerSpecForId(new URLSearchParams(location.search).get('ship')).id === 'thunderbolt') {
-      this.load.image(THUNDERBOLT_SPEC.asset.key, import.meta.env.BASE_URL + 'ships/' + THUNDERBOLT_SPEC.asset.image);
+    const player = playerSpecForId(new URLSearchParams(location.search).get('ship'));
+    if (player.asset.rollImage && player.asset.rollKey) {
+      this.load.spritesheet(player.asset.rollKey, `${import.meta.env.BASE_URL}ships/${player.asset.rollImage}`, {
+        frameWidth: player.textureWidth, frameHeight: player.textureHeight
+      });
+    }
+    if (!player.skin) {
+      if (!ENEMY_FIGHTERS.some(spec => spec.asset.key === player.asset.key))
+        this.load.image(player.asset.key, import.meta.env.BASE_URL + 'ships/' + player.asset.image);
       return;
     }
     // Linear (default) filter on purpose: smooth downscaled blueprint, not pixel art.

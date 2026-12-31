@@ -27,6 +27,7 @@ export const ASTEROID_SCORE: Record<AsteroidSize, number> = {
 };
 
 export const BULLET_KEY = 'bullet';
+export const COLORED_BULLET_KEY = 'bullet-neutral';
 export const EXHAUST_KEYS = ['exhaust-0', 'exhaust-1', 'exhaust-2', 'exhaust-3'] as const;
 export const RETRO_KEY = 'retro';
 export const STRAFE_JET_KEY = 'strafe-jet';
@@ -226,18 +227,18 @@ export function makeThrustTextures(scene: Phaser.Scene): void {
 
 /** Blue plasma bolt, drawn pointing +X (rotate with the ship). 16×8, body circle stays 3 px centred. */
 export function makeBulletTexture(scene: Phaser.Scene): void {
-  canvasTexture(scene, BULLET_KEY, 16, 8, (ctx) => {
+  for (const [key, neutral] of [[BULLET_KEY, false],[COLORED_BULLET_KEY,true]] as const) canvasTexture(scene, key, 16, 8, (ctx) => {
     const g = ctx.createRadialGradient(9, 4, 0, 9, 4, 8);
-    g.addColorStop(0, 'rgba(235, 248, 255, 1)');
-    g.addColorStop(0.35, 'rgba(110, 190, 255, 0.95)');
-    g.addColorStop(1, 'rgba(40, 90, 255, 0)');
+    g.addColorStop(0, neutral ? 'rgba(255,255,255,1)' : 'rgba(235, 248, 255, 1)');
+    g.addColorStop(0.35, neutral ? 'rgba(255,255,255,.95)' : 'rgba(110, 190, 255, 0.95)');
+    g.addColorStop(1, neutral ? 'rgba(255,255,255,0)' : 'rgba(40, 90, 255, 0)');
     ctx.fillStyle = g;
     ctx.beginPath();
     ctx.ellipse(8, 4, 8, 4, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.beginPath();
     ctx.ellipse(10, 4, 3.6, 1.6, 0, 0, Math.PI * 2);
-    ctx.fillStyle = '#eaf6ff';
+    ctx.fillStyle = neutral ? '#ffffff' : '#eaf6ff';
     ctx.fill();
   });
 }

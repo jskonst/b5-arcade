@@ -27,19 +27,34 @@ export class Starfury3D {
   ) {
     const {halfWidth,halfHeight,tiltX} = spec.camera;
     this.camera = new THREE.OrthographicCamera(-halfWidth, halfWidth, halfHeight, -halfHeight, .1, 50);
+    if (spec.camera.modelRotateX) model.rotation.x += spec.camera.modelRotateX;
     this.root.add(model);
     this.scene.add(this.root);
-    this.scene.add(new THREE.HemisphereLight(0xd0e5ff, 0x38404f, 1.0));
-    const key = new THREE.DirectionalLight(0xf8f2e3, 2.15);
-    key.position.set(3, -4, 6);
+    const zephyr = spec.id === 'zephyr';
+    // Grazing key and local self-shadow make the low triangular hull legible.
+    // Other ships retain the original light rig (including Aurora's patch).
+    this.scene.add(new THREE.HemisphereLight(0xd0e5ff, 0x38404f, zephyr ? .4 : 1.0));
+    const key = new THREE.DirectionalLight(0xf8f2e3, zephyr ? 2.8 : 2.15);
+    if (zephyr) {
+      key.position.set(2.5,-4.5,2.6);
+      this.renderer.shadowMap.enabled=true;
+      this.renderer.shadowMap.type=THREE.PCFShadowMap;
+      key.castShadow=true;
+      key.shadow.mapSize.set(512,512);
+      key.shadow.camera.left=key.shadow.camera.bottom=-1.85;
+      key.shadow.camera.right=key.shadow.camera.top=1.85;
+      key.shadow.camera.near=.1;key.shadow.camera.far=12;
+      key.shadow.bias=-.0003;key.shadow.normalBias=.008;
+    } else key.position.set(3, -4, 6);
     this.scene.add(key);
-    const fill = new THREE.DirectionalLight(0xa6c8ff, 0.8);
+    const fill = new THREE.DirectionalLight(0xa6c8ff, zephyr ? .35 : 0.8);
     fill.position.set(-4, 5, 1);
     this.scene.add(fill);
     this.camera.position.set(tiltX, 0, 10);
     this.camera.lookAt(0, 0, 0);
     model.traverse(o => {
       if (!(o instanceof THREE.Mesh)) return;
+      if (zephyr) { o.castShadow=true; o.receiveShadow=true; }
       for (const material of Array.isArray(o.material) ? o.material : [o.material]) {
         if (material instanceof THREE.MeshStandardMaterial) {
           this.defaults.set(material, material.color.clone());
@@ -60,6 +75,7 @@ export class Starfury3D {
       // the canvas texture only after loading; an abandoned scene must never
       // remove or replace the next scene's new texture.
       const directory = import.meta.env.BASE_URL + 'ships/';
+      if (!spec.asset.model) throw new Error('Render-only ship');
       const response = await fetch(directory + spec.asset.model, {signal});
       if (!response.ok) throw new Error('Ship model unavailable');
       model = (await new GLTFLoader().parseAsync(await response.arrayBuffer(), directory)).scene;

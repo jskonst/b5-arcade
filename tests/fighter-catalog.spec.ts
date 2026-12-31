@@ -20,7 +20,7 @@ test('catalog includes only shippable, locally attributed craft', () => {
     }
   }
   for (const spec of PLAYER_FIGHTERS) {
-    for (const path of [spec.asset.image, spec.asset.model]) expect(existsSync('public/ships/' + path)).toBe(true);
+    for (const path of [spec.asset.image, spec.asset.model, spec.asset.rollImage].filter((p): p is string => !!p)) expect(existsSync('public/ships/' + path)).toBe(true);
   }
   expect(AURORA_SPEC.hull).toBe(6);
   expect(RAIDER_SPEC.hull).toBe(4);
@@ -184,4 +184,90 @@ test('missing enemy roll atlas leaves normal turning intact', async ({page}) => 
   });
   expect(state).toMatchObject({key:'sentri-original-top',frame:0});
   expect(state.angle).toBeGreaterThan(0);
+});
+
+test('all six playable fighters have a distinct menu entry and own handling', async ({page}) => {
+  test.setTimeout(90_000);
+  const errors: string[]=[];page.on('pageerror', e=>errors.push(e.message));
+  await page.goto('?touch=0&encounter=frazi');
+  await page.waitForFunction(()=>window.__B5__?.getState().playerShip==='aurora');
+  await page.locator('#ship-skin summary').click();
+  await expect(page.locator('#player-ship option')).toHaveCount(6);
+  await page.locator('#player-ship').selectOption('nial');
+  await page.waitForURL(/ship=nial/);
+  for(const spec of PLAYER_FIGHTERS.filter(s=>s.propulsion)) {
+    await page.goto(`?touch=0&ship=${spec.id}&encounter=frazi`);
+    await page.waitForFunction(()=> (window.__B5__?.scene as any)?.ship?.appearanceReady,{}, {timeout:25_000});
+    const info=await page.evaluate(()=>{
+      const s=window.__B5__!.scene as any,p=s.ship;
+      return {id:p.spec.id,frame:p.texture.key,hull:s.hull,scale:p.scaleX,
+        guns:p.gunPositions,spots:p.aftBells3d,bodyRadius:p.body.radius,rollDuration:p.rollDurationMs,
+        empty:p.overlapsAppearance(p.x,p.y+120*p.scaleY,0)};
+    });
+    expect(info.id).toBe(spec.id);
+    expect(info.hull).toBe(spec.hull);
+    expect(info.scale).toBeCloseTo(spec.displayScale,4);
+    expect(info.frame).toBe(spec.asset.model?spec.asset.liveKey:spec.asset.key);
+    expect(info.guns.length).toBe(spec.guns!.length);
+    expect(info.spots.length).toBe(spec.aft.length);
+    expect(info.rollDuration).toBe(spec.rollDurationMs);
+    expect(info.empty).toBe(false);
+    // Real keyboard movement and roll. Nial/Frazi must animate their shared atlas.
+    await page.keyboard.down('w');
+    await expect.poll(async()=> (await page.evaluate(()=>window.__B5__!.getState())).vx).toBeGreaterThan(5);
+    await page.keyboard.up('w');
+    await page.keyboard.press('q');
+    await page.waitForFunction(()=>window.__B5__!.getState().rolling);
+    if (!spec.asset.model) await page.waitForFunction(key=>window.__B5__!.getState().frame===key,spec.asset.rollKey);
+    await expect.poll(async()=> (await page.evaluate(()=>window.__B5__!.getState())).rolling).toBe(false);
+    const fired=await page.evaluate(()=>{
+      const s=window.__B5__!.scene as any,p=s.ship;p.setRotation(0);
+      const radius=p.body.radius;const guns=p.gunPositions;
+      const count=s.bullets.length;s.shoot(s.time.now);
+      return {radius,guns,bolts:s.bullets.slice(count).map((b:any)=>[b.x-p.x,b.y-p.y])};
+    });
+    expect(fired.radius).toBe(info.bodyRadius);
+    expect(fired.bolts.length).toBe(spec.guns!.length);
+    fired.bolts.forEach((point,i)=> {expect(point[0]).toBeCloseTo(fired.guns[i][0],3);expect(point[1]).toBeCloseTo(fired.guns[i][1],3);});
+    await page.locator('#ship-skin summary').click();
+    await expect(page.locator('#skin-patch-row')).toBeHidden();
+    await expect(page.locator('#player-ship')).toHaveValue(spec.id);
+    await expect(page.locator('#enemy-encounter')).toHaveValue('frazi');
+  }
+  expect(errors).toEqual([]);
+});
+
+test('render-only craft need no model requests and Zephyr/Sentri GLB failure keeps their own art',async ({page})=>{
+  test.setTimeout(90_000);
+  const models:string[]=[];
+  await page.route('**/*.glb', r=>{models.push(r.request().url());return r.abort();});
+  for(const id of ['nial','frazi','zephyr','sentri']){
+    const spec=PLAYER_FIGHTERS.find(s=>s.id===id)!;
+    await page.goto('?ship='+id);
+    await page.waitForFunction(()=> (window.__B5__?.scene as any)?.ship?.appearanceReady);
+    expect(await page.evaluate(()=>window.__B5__!.getState().frame)).toBe(spec.asset.key);
+    if (spec.asset.rollKey) {
+      await page.keyboard.press('e');
+      await page.waitForFunction(key=>window.__B5__!.getState().frame===key,spec.asset.rollKey);
+      await expect.poll(async()=> (await page.evaluate(()=>window.__B5__!.getState())).rolling).toBe(false);
+    }
+  }
+  expect(models.map(u=>u.split('/').pop())).toEqual(['raider-zephyr.glb','sentri-original.glb']);
+});
+
+
+test('mobile fighter selection fits the viewport and keeps the separate encounter', async ({page}) => {
+  await page.setViewportSize({width:390,height:844});
+  await page.goto('?ship=nial&encounter=sentri&mode=patrol');
+  await page.waitForFunction(()=> (window.__B5__?.scene as any)?.ship?.appearanceReady);
+  await page.locator('#ship-skin summary').click();
+  const box=await page.locator('#ship-skin').boundingBox();
+  expect(box).not.toBeNull();
+  expect(box!.x).toBeGreaterThanOrEqual(0);
+  expect(box!.x+box!.width).toBeLessThanOrEqual(390);
+  expect(box!.y+box!.height).toBeLessThanOrEqual(844);
+  await page.locator('#player-ship').selectOption('frazi');
+  await page.waitForURL(/ship=frazi/);
+  await page.waitForFunction(()=> (window.__B5__?.scene as any)?.ship?.appearanceReady);
+  expect(await page.evaluate(()=>window.__B5__!.getState())).toMatchObject({playerShip:'frazi',mode:'patrol',enemyTypes:['centauri-sentri']});
 });

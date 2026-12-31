@@ -80,7 +80,7 @@ export const SENTRI_SPEC: EnemyFighterSpec = {
 
 export const ENEMY_FIGHTERS: readonly EnemyFighterSpec[] = [RAIDER_SPEC, NIAL_SPEC, FRAZI_SPEC, SENTRI_SPEC];
 
-export type PlayerShipId = 'aurora' | 'thunderbolt';
+export type PlayerShipId = 'aurora' | 'thunderbolt' | 'zephyr' | 'nial' | 'frazi' | 'sentri';
 export type ModelAnchor = readonly [number, number, number];
 export interface PlayerFighterSpec {
   id: PlayerShipId;
@@ -89,15 +89,20 @@ export interface PlayerFighterSpec {
   lengthM: number;
   spanM: number;
   hull: number;
-  asset: { model: string; image: string; key: string; liveKey: string; notice?: string };
+  asset: { model?: string; image: string; key: string; liveKey: string; notice?: string; rollKey?: string; rollImage?: string };
   textureWidth: number;
   textureHeight: number;
   displayScale: number;
   hitRadius: number;
-  camera: { halfWidth: number; halfHeight: number; tiltX: number };
+  camera: { halfWidth: number; halfHeight: number; tiltX: number; modelRotateX?: number };
   aft: readonly ModelAnchor[];
   fore: readonly ModelAnchor[];
   skin: boolean;
+  /** Rear-only effects, or no visible jets for gravimetric propulsion. */
+  propulsion?: "rear-only" | "gravity";
+  guns?: readonly ModelAnchor[];
+  pulseColor?: number;
+  rollDurationMs?: number;
   gunNosePx: number;
   gunSpreadPx: number;
   turnRate: number;
@@ -125,7 +130,36 @@ export const THUNDERBOLT_SPEC: PlayerFighterSpec = {
   aft:thunderboltBank(-.87), fore:thunderboltBank(.16), skin:false,
   gunNosePx:35, gunSpreadPx:2.5, turnRate:220, thrust:300,
 };
-export const PLAYER_FIGHTERS: readonly PlayerFighterSpec[] = [AURORA_SPEC, THUNDERBOLT_SPEC];
+/** Shared art and scale for a ship regardless of whether a human or AI flies it.
+ * Mark Kane's credited renders deliberately remain render-only (no GLB).
+ * All model/atlas anchors are expressed in the same +X-forward top view.
+ */
+function playableEnemy(id: PlayerShipId, enemy: EnemyFighterSpec, half: number, thrust: number,
+                       thrustType: 'rear-only' | 'gravity', modelRotateX = 0, rollImage?: string): PlayerFighterSpec {
+  const size = enemy.textureSize;
+  const anchors = (points: readonly Anchor[]): ModelAnchor[] => points.map(([x, y]) =>
+    [(x-size/2)*2*half/size, -(y-size/2)*2*half/size, 0]);
+  return {
+    id, label: id === 'zephyr' ? 'Zephyr / Delta-V' : enemy.label, faction: enemy.faction,
+    lengthM: enemy.lengthM, spanM: enemy.spanM, hull: enemy.hull,
+    asset: { model: enemy.asset.model, image: enemy.asset.image, key: enemy.asset.key,
+      liveKey: enemy.asset.key + '-player-3d', notice: enemy.asset.notice,
+      rollKey: enemy.asset.roll || rollImage ? enemyRollTextureKey(enemy) : undefined, rollImage },
+    textureWidth: size, textureHeight: size, displayScale: enemyScale(enemy), hitRadius: enemy.broadRadiusPx,
+    camera: {halfWidth: half, halfHeight: half, tiltX: 0, modelRotateX},
+    aft: anchors(enemy.drives), fore: [], skin: false, propulsion: thrustType,
+    guns: anchors(enemy.guns), pulseColor: id === 'zephyr' ? 0xffdf36 : enemy.pulseColor,
+    rollDurationMs: enemy.rollDurationMs ?? 1300,
+    // Kept for the two Earth Alliance legacy gun positions; new craft use guns.
+    gunNosePx: 0, gunSpreadPx: 0, turnRate: enemy.turnRate, thrust,
+  };
+}
+export const ZEPHYR_PLAYER_SPEC = playableEnemy('zephyr', RAIDER_SPEC, 1.4, 240, 'rear-only', Math.PI/2, 'raider-zephyr-roll.webp');
+export const NIAL_PLAYER_SPEC = playableEnemy('nial', NIAL_SPEC, 1.4, 390, 'gravity');
+export const FRAZI_PLAYER_SPEC = playableEnemy('frazi', FRAZI_SPEC, 1.4, 260, 'rear-only');
+export const SENTRI_PLAYER_SPEC = playableEnemy('sentri', SENTRI_SPEC, 1.55, 350, 'rear-only');
+export const PLAYER_FIGHTERS: readonly PlayerFighterSpec[] = [AURORA_SPEC, THUNDERBOLT_SPEC,
+  ZEPHYR_PLAYER_SPEC, NIAL_PLAYER_SPEC, FRAZI_PLAYER_SPEC, SENTRI_PLAYER_SPEC];
 export function playerSpecForId(id: string | null): PlayerFighterSpec {
   return PLAYER_FIGHTERS.find(s => s.id === id) ?? AURORA_SPEC;
 }
@@ -149,4 +183,4 @@ export function anchorInWorld(spec: EnemyFighterSpec, [x, y]: Anchor): Anchor {
 }
 
 export const ENEMY_ROLL_FRAMES = 16;
-export const enemyRollTextureKey = (spec: EnemyFighterSpec): string => spec.asset.key + "-roll";
+export function enemyRollTextureKey(spec: EnemyFighterSpec): string { return spec.asset.key + "-roll"; }
