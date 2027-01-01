@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { Beam } from '../entities/Beam';
+import { rearDriveVisualPowers } from '../utils/driveVisuals';
 import { Bullet } from '../entities/Bullet';
 import { Asteroid } from '../entities/Asteroid';
 import { Raider, RaiderPulse } from '../entities/Raider';
@@ -544,16 +545,18 @@ export class MainScene extends Phaser.Scene {
       // Non-Earthforce ships have different propulsion. Do not copy Starfury
       // retro or side nozzles onto a hull without them.
       const bells = this.ship.aftBells3d ?? [];
+      const powers = rearDriveVisualPowers(bells, thrust, turning, this.ship.spec.differentialDrive);
       this.exhaust.forEach((jet,i) => {
         const bell=bells[i];
-        const active=this.ship.spec.propulsion==='rear-only' && thrust>.08 && !!bell;
+        const power=powers[i] ?? 0;
+        const active=this.ship.spec.propulsion==='rear-only' && power>.08 && !!bell;
         jet.setVisible(active);
         if (!bell || !active) return;
         const [x,y]=bell;
         const frame=EXHAUST_KEYS[(Math.floor(time/60)+i)%EXHAUST_KEYS.length];
         if (jet.texture.key!==frame) jet.setTexture(frame);
         jet.setPosition(this.ship.x+cos*x-sin*y, this.ship.y+sin*x+cos*y)
-          .setAngle(this.ship.angle+180).setScale(.9+thrust*.5,1.1);
+          .setAngle(this.ship.angle+180).setScale(.9+power*.5,1.1);
       });
       for (const bank of [this.retro,this.engineGlow,this.sideGlow,this.sideJet,this.turnJet]) bank.forEach(jet=>jet.setVisible(false));
       return;

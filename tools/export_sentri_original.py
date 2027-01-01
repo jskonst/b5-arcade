@@ -29,11 +29,6 @@ gold=mat('Centauri bronze trim',(.43,.235,.055),.46,.32)
 gold_dark=mat('Bronze shadow',(.25,.13,.027))
 dark=mat('Dark glass and vents',(.025,.034,.045),.23)
 glass=mat('Cockpit tinted glass',(.018,.035,.043),.25,.25)
-alloy=mat('Nozzle alloy',(.22,.19,.23))
-glow=mat('Drive glow',(.61,.24,.055))
-p=glow.node_tree.nodes.get('Principled BSDF')
-p.inputs['Emission Color'].default_value=(.85,.30,.05,1)
-p.inputs['Emission Strength'].default_value=1.6
 
 def mesh(name,verts,faces,materials,indices=None,smooth=False):
     data=bpy.data.meshes.new(name)
@@ -158,14 +153,12 @@ for s in [-1,1]:
     ellipsoid('Forward cannon fairing',(front-.12,y,-.13),(.16,.047,.045),gold)
     cyl_x('Forward barrel',(front+.03,y,-.13),.026,.22,gold_dark)
     cyl_x('Muzzle opening',(front+.15,y,-.13),.020,.016,dark)
-    cyl_x('Rear drive housing',(-.91,s*.19,-.015),.058,.14,alloy)
-    cyl_x('Rear drive aperture',(-.99,s*.19,-.015),.042,.018,glow)
 
 # Convert the parametric panel curves before export.
 bpy.ops.object.select_all(action='SELECT')
 bpy.ops.object.convert(target='MESH')
 args = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
-if not args:
+if not args or args[0] == '--roll-dir':
     bpy.ops.export_scene.gltf(filepath=str(OUT/'sentri-original.glb'),export_format='GLB',use_selection=True,export_yup=False,export_normals=True,export_cameras=False,export_lights=False)
 scene=bpy.context.scene
 bpy.ops.object.camera_add(location=(0,0,6));cam=bpy.context.object
@@ -178,9 +171,8 @@ scene.render.engine='CYCLES';scene.cycles.samples=48;scene.cycles.use_denoising=
 scene.render.resolution_x=256;scene.render.resolution_y=256;scene.render.resolution_percentage=100
 scene.render.film_transparent=True;scene.render.image_settings.file_format='PNG';scene.render.image_settings.color_mode='RGBA'
 scene.render.filepath=str(OUT/'sentri-original-top.png')
+bpy.ops.render.render(write_still=True)
 if len(args) == 2 and args[0] == '--roll-dir':
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     from render_roll_frames import render_roll_frames
     render_roll_frames(scene, args[1])
-else:
-    bpy.ops.render.render(write_still=True)

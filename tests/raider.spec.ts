@@ -33,6 +33,8 @@ test('gold pulse, slow turn, physical projectile collision and wave progression'
   await expect.poll(async () => (await state(page)).raiderPulses, {timeout: 10000}).toBeGreaterThan(0);
   const appearance = await page.evaluate(() => {
     const s=window.__B5__!.scene as any, r=s.raiders[0], shot=s.raiderPulses[0];
+    // Observe the straight-flight state explicitly; steering now lights just one bank.
+    r.setRotation(Math.atan2(s.ship.y-r.y,s.ship.x-r.x));r.fly(s.time.now,0,s.ship.x,s.ship.y);r.syncDrives(s.time.now);
     return {image:r.texture.key, drives:r.drives.map((d:any)=>({visible:d.visible,x:d.x,y:d.y})), x:r.x,y:r.y,shot:shot.texture.key};
   });
   expect(appearance.image).toBe('raider-zephyr-top');

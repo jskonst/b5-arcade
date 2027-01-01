@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { Beam } from './Beam';
+import { rearDriveVisualPowers } from '../utils/driveVisuals';
 import { RAIDER_SPEC, ENEMY_FIGHTERS, enemyScale, anchorInWorld, ENEMY_ROLL_FRAMES, enemyRollTextureKey, type Anchor, type EnemyFighterSpec } from '../utils/fighterCatalog';
 
 export const RAIDER_KEY = RAIDER_SPEC.asset.key;
@@ -41,6 +42,7 @@ export class Raider extends Phaser.Physics.Arcade.Image {
   private nextPulse: number;
   private nextGun = 0;
   private readonly orbitSign: number;
+  private driveVisualTurn = 0;
   private readonly drives: Phaser.GameObjects.Image[];
   constructor(scene: Phaser.Scene, x: number, y: number, index: number,
     readonly spec: EnemyFighterSpec = RAIDER_SPEC) {
@@ -72,13 +74,18 @@ export class Raider extends Phaser.Physics.Arcade.Image {
     const angle = Math.atan2(dy, dx);
     const radial = distance > 310 ? this.spec.approachSpeed : distance < 170 ? -this.spec.retreatSpeed : 0;
     const lateral = this.spec.lateralSpeed * this.orbitSign;
-    this.setRotation(Phaser.Math.Angle.RotateTo(this.rotation, angle, Phaser.Math.DegToRad(this.spec.turnRate) * Math.min(delta, 100) / 1000));
+    const previousRotation = this.rotation;
+    const turnError = Phaser.Math.Angle.Wrap(angle - previousRotation);
+    this.setRotation(Phaser.Math.Angle.RotateTo(previousRotation, angle, Phaser.Math.DegToRad(this.spec.turnRate) * Math.min(delta, 100) / 1000));
+    // Keep both steady-flight plumes for tiny tracking corrections; show a
+    // different bank only while the sprite is visibly turning.
+    this.driveVisualTurn = Math.abs(turnError) > .12 && delta > 0 ? Math.sign(turnError) : 0;
     this.setVelocity(Math.cos(angle) * radial - Math.sin(angle) * lateral,
       Math.sin(angle) * radial + Math.cos(angle) * lateral);
     if (time < this.nextPulse || distance < 100 || distance > 430 || Math.abs(Phaser.Math.Angle.Wrap(angle - this.rotation)) > .20) return null;
     this.nextPulse = time + this.spec.shotIntervalMs;
     // Alternate the configured muzzle anchors, one visible charge per shot.
-    const [gx, gy] = this.projectAnchor(this.spec.guns[this.nextGun]);
+    const [gx, gy] = this.projectAnchor(this.spec.guns[this.nextGun], this.spec.gunHeights?.[this.nextGun]);
     this.nextGun = (this.nextGun + 1) % this.spec.guns.length;
     const c = Math.cos(this.rotation), s = Math.sin(this.rotation);
     const x = this.x + c * gx - s * gy, y = this.y + s * gx + c * gy;
@@ -112,24 +119,27 @@ export class Raider extends Phaser.Physics.Arcade.Image {
     if (this.spec.alphaCollision) this.alphaMask = buildAlpha(this.frame, this.spec.textureSize);
   }
 
-  private projectAnchor(anchor: Anchor): Anchor {
+  private projectAnchor(anchor: Anchor, heightPx = 0): Anchor {
     const [x, y] = anchorInWorld(this.spec, anchor);
-    // Catalog anchors are measured in the top image; project the craft's
-    // mid-plane instead of leaving laterally displaced effects in empty space.
-    return [x, y * Math.cos(this.rollFrame * 2 * Math.PI / ENEMY_ROLL_FRAMES)];
+    // Project the top-view anchor and its optional transverse height into
+    // the current roll pose, keeping the visible effect on the craft.
+    const roll = this.rollFrame * 2 * Math.PI / ENEMY_ROLL_FRAMES;
+    return [x, y * Math.cos(roll) + heightPx * enemyScale(this.spec) * Math.sin(roll)];
   }
 
   private syncDrives(time: number): void {
     if (!this.active) return;
     const c = Math.cos(this.rotation), s = Math.sin(this.rotation);
     const moving = this.visible && (this.body as Phaser.Physics.Arcade.Body).velocity.length() > 5;
+    const bells = this.spec.drives.map(anchor => this.projectAnchor(anchor));
+    const powers = rearDriveVisualPowers(bells, Number(moving), moving ? this.driveVisualTurn : 0, this.spec.differentialDrive);
     this.drives.forEach((drive, i) => {
       // Rear drive outlets measured in the credited top view, relative to sprite center.
-      const [lx, ly] = this.projectAnchor(this.spec.drives[i]);
+      const [lx, ly] = bells[i];
       drive.setPosition(this.x + c * lx - s * ly, this.y + s * lx + c * ly)
         .setRotation(this.rotation + Math.PI)
         .setScale(.8 + .12 * Math.sin(time / 55 + i), .9)
-        .setVisible(moving);
+        .setVisible(this.visible && powers[i] > .08);
     });
   }
 

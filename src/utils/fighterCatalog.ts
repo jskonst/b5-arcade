@@ -16,6 +16,8 @@ export interface EnemyFighterSpec {
   readonly hullOutline: readonly Anchor[];
   readonly alphaCollision?: boolean;
   readonly guns: readonly Anchor[];
+  /** Optional transverse heights in render pixels, measured against the roll atlas. */
+  readonly gunHeights?: readonly number[];
   readonly drives: readonly Anchor[];
   readonly hull: number;
   readonly turnRate: number;
@@ -27,6 +29,7 @@ export interface EnemyFighterSpec {
   readonly shotIntervalMs: number;
   readonly pulseColor: number;
   readonly weapon?: 'beam';
+  readonly differentialDrive?: boolean;
   readonly driveColor: number;
   readonly score: number;
   readonly firstLevel: number;
@@ -39,7 +42,7 @@ export const RAIDER_SPEC: EnemyFighterSpec = {
   asset: {key: 'raider-zephyr-top', image: 'raider-zephyr-top.png', model: 'raider-zephyr.glb', notice: 'raider-zephyr.LICENSE.md'},
   lengthM: RAIDER_LENGTH_M, spanM: RAIDER_SPAN_M, textureSize: 256, visibleLengthPx: 104, broadRadiusPx: 128,
   hullOutline: [[76,15],[180,128],[76,241],[76,165],[81,153],[81,103],[76,91]],
-  guns: [[143,85],[143,170]], drives: [[82,113],[82,143]],
+  guns: [[143,85],[143,170]], drives: [[82,113],[82,143]], differentialDrive: true,
   hull: RAIDER_HULL_MAX, turnRate: 78, approachSpeed: 85, retreatSpeed: 75, lateralSpeed: 48, shotIntervalMs: 2600,
   pulseColor: 0xffffff, driveColor: 0xffffff, score: 200, firstLevel: 2,
 };
@@ -52,7 +55,9 @@ export const NIAL_SPEC: EnemyFighterSpec = {
   lengthM: 22, spanM: 22 * 9.047012 / 17.68737,
   textureSize: 256, visibleLengthPx: 201, broadRadiusPx: 116,
   hullOutline: [[28,125],[76,119],[108,110],[148,93],[196,78],[204,76],[228,81],[228,175],[204,179],[196,177],[148,162],[108,145],[76,137],[28,131]],
-  alphaCollision: true, guns: [[226,85],[226,171]], weapon: 'beam',
+  alphaCollision: true, guns: [[222,85],[222,128],[222,171]], gunHeights: [-29,42,-29], weapon: 'beam',
+  // Three non-coplanar emitters on the existing orthographic atlas; their
+  // projections remain within the visible forward prongs at all 16 poses.
   drives: [], // Minbari use gravimetric propulsion, not Raider-style aft jets.
   hull: 7, turnRate: 165, rollDurationMs: 1000, rollPeriodMs: 6500, approachSpeed: 145, retreatSpeed: 105, lateralSpeed: 82, shotIntervalMs: 2000,
   pulseColor: 0x88fa8f, driveColor: 0xffffff, score: 360, firstLevel: 3,
@@ -74,7 +79,7 @@ export const SENTRI_SPEC: EnemyFighterSpec = {
   lengthM: 22.25, spanM: 22.25 * 228 / 176,
   textureSize: 256, visibleLengthPx: 176, broadRadiusPx: 147,
   hullOutline: [[40,128],[52,98],[77,77],[124,47],[217,13],[171,62],[146,98],[174,128],[146,158],[171,194],[217,242],[124,209],[77,179],[52,158]],
-  alphaCollision: true, guns: [[167,84],[167,172]], drives: [[47,112],[47,144]],
+  alphaCollision: true, guns: [[167,84],[167,172]], drives: [], // No conventional exhaust in the arcade Sentri visual.
   hull: 4, turnRate: 140, rollDurationMs: 1100, rollPeriodMs: 7200, approachSpeed: 128, retreatSpeed: 92, lateralSpeed: 72, shotIntervalMs: 1800,
   pulseColor: 0xffd26c, driveColor: 0xffffff, score: 300, firstLevel: 5,
 };
@@ -105,6 +110,7 @@ export interface PlayerFighterSpec {
   skin: boolean;
   /** Rear-only effects, or no visible jets for gravimetric propulsion. */
   propulsion?: "rear-only" | "gravity";
+  differentialDrive?: boolean;
   guns?: readonly ModelAnchor[];
   pulseColor?: number;
   weapon?: 'beam';
@@ -139,7 +145,7 @@ export const THUNDERBOLT_SPEC: PlayerFighterSpec = {
   textureWidth:256, textureHeight:256, displayScale:thunderboltScale, visibleLengthPx:218, hitRadius:115, alphaCollision:true,
   camera:{halfWidth:1.26,halfHeight:1.26,tiltX:0},
   aft:thunderboltBank(-.87), fore:thunderboltBank(.16), skin:false,
-  shotIntervalMs:160, drivePalette:'amber',
+  shotIntervalMs:160, drivePalette:'amber', pulseColor:0xffb349,
   gunNosePx:35 * thunderboltScale/AURORA_REFERENCE_SCALE, gunSpreadPx:2.5 * thunderboltScale/AURORA_REFERENCE_SCALE, turnRate:220, thrust:300,
 };
 /** Shared art and scale for a ship regardless of whether a human or AI flies it.
@@ -149,8 +155,8 @@ export const THUNDERBOLT_SPEC: PlayerFighterSpec = {
 function playableEnemy(id: PlayerShipId, enemy: EnemyFighterSpec, half: number, thrust: number,
                        thrustType: 'rear-only' | 'gravity', modelRotateX = 0, rollImage?: string): PlayerFighterSpec {
   const size = enemy.textureSize;
-  const anchors = (points: readonly Anchor[]): ModelAnchor[] => points.map(([x, y]) =>
-    [(x-size/2)*2*half/size, -(y-size/2)*2*half/size, 0]);
+  const anchors = (points: readonly Anchor[], heights?: readonly number[]): ModelAnchor[] => points.map(([x, y], i) =>
+    [(x-size/2)*2*half/size, -(y-size/2)*2*half/size, (heights?.[i] ?? 0)*2*half/size]);
   return {
     id, label: id === 'zephyr' ? 'Zephyr / Delta-V' : enemy.label, faction: enemy.faction,
     lengthM: enemy.lengthM, spanM: enemy.spanM, hull: enemy.hull,
@@ -159,8 +165,8 @@ function playableEnemy(id: PlayerShipId, enemy: EnemyFighterSpec, half: number, 
       rollKey: enemy.asset.roll || rollImage ? enemyRollTextureKey(enemy) : undefined, rollImage },
     textureWidth: size, textureHeight: size, displayScale: enemyScale(enemy), visibleLengthPx: enemy.visibleLengthPx, hitRadius: enemy.broadRadiusPx,
     camera: {halfWidth: half, halfHeight: half, tiltX: 0, modelRotateX},
-    aft: anchors(enemy.drives), fore: [], skin: false, propulsion: thrustType,
-    guns: anchors(enemy.guns), weapon: enemy.weapon, pulseColor: id === 'zephyr' ? 0xffdf36 : enemy.pulseColor,
+    aft: anchors(enemy.drives), fore: [], skin: false, propulsion: thrustType, differentialDrive: enemy.differentialDrive,
+    guns: anchors(enemy.guns, enemy.gunHeights), weapon: enemy.weapon, pulseColor: id === 'zephyr' ? 0xffdf36 : enemy.pulseColor,
     rollDurationMs: enemy.rollDurationMs ?? 1300,
     // Kept for the two Earth Alliance legacy gun positions; new craft use guns.
     gunNosePx: 0, gunSpreadPx: 0, turnRate: enemy.turnRate, thrust,
@@ -169,7 +175,7 @@ function playableEnemy(id: PlayerShipId, enemy: EnemyFighterSpec, half: number, 
 export const ZEPHYR_PLAYER_SPEC = playableEnemy('zephyr', RAIDER_SPEC, 1.4, 240, 'rear-only', Math.PI/2, 'raider-zephyr-roll.webp');
 export const NIAL_PLAYER_SPEC = playableEnemy('nial', NIAL_SPEC, 1.4, 390, 'gravity');
 export const FRAZI_PLAYER_SPEC = playableEnemy('frazi', FRAZI_SPEC, 1.4, 260, 'rear-only');
-export const SENTRI_PLAYER_SPEC = playableEnemy('sentri', SENTRI_SPEC, 1.55, 350, 'rear-only');
+export const SENTRI_PLAYER_SPEC = playableEnemy('sentri', SENTRI_SPEC, 1.55, 350, 'gravity');
 export const PLAYER_FIGHTERS: readonly PlayerFighterSpec[] = [AURORA_SPEC, THUNDERBOLT_SPEC,
   ZEPHYR_PLAYER_SPEC, NIAL_PLAYER_SPEC, FRAZI_PLAYER_SPEC, SENTRI_PLAYER_SPEC];
 export function playerSpecForId(id: string | null): PlayerFighterSpec {
