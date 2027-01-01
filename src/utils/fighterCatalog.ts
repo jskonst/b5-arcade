@@ -26,6 +26,7 @@ export interface EnemyFighterSpec {
   readonly lateralSpeed: number;
   readonly shotIntervalMs: number;
   readonly pulseColor: number;
+  readonly weapon?: 'beam';
   readonly driveColor: number;
   readonly score: number;
   readonly firstLevel: number;
@@ -51,7 +52,7 @@ export const NIAL_SPEC: EnemyFighterSpec = {
   lengthM: 22, spanM: 22 * 9.047012 / 17.68737,
   textureSize: 256, visibleLengthPx: 201, broadRadiusPx: 116,
   hullOutline: [[28,125],[76,119],[108,110],[148,93],[196,78],[204,76],[228,81],[228,175],[204,179],[196,177],[148,162],[108,145],[76,137],[28,131]],
-  alphaCollision: true, guns: [[226,85],[226,128],[226,171]],
+  alphaCollision: true, guns: [[226,85],[226,171]], weapon: 'beam',
   drives: [], // Minbari use gravimetric propulsion, not Raider-style aft jets.
   hull: 7, turnRate: 165, rollDurationMs: 1000, rollPeriodMs: 6500, approachSpeed: 145, retreatSpeed: 105, lateralSpeed: 82, shotIntervalMs: 2000,
   pulseColor: 0x88fa8f, driveColor: 0xffffff, score: 360, firstLevel: 3,
@@ -102,6 +103,7 @@ export interface PlayerFighterSpec {
   propulsion?: "rear-only" | "gravity";
   guns?: readonly ModelAnchor[];
   pulseColor?: number;
+  weapon?: 'beam';
   rollDurationMs?: number;
   /** Per-craft arcade firing cadence and visible drive palette. */
   shotIntervalMs?: number;
@@ -153,7 +155,7 @@ function playableEnemy(id: PlayerShipId, enemy: EnemyFighterSpec, half: number, 
     textureWidth: size, textureHeight: size, displayScale: enemyScale(enemy), hitRadius: enemy.broadRadiusPx,
     camera: {halfWidth: half, halfHeight: half, tiltX: 0, modelRotateX},
     aft: anchors(enemy.drives), fore: [], skin: false, propulsion: thrustType,
-    guns: anchors(enemy.guns), pulseColor: id === 'zephyr' ? 0xffdf36 : enemy.pulseColor,
+    guns: anchors(enemy.guns), weapon: enemy.weapon, pulseColor: id === 'zephyr' ? 0xffdf36 : enemy.pulseColor,
     rollDurationMs: enemy.rollDurationMs ?? 1300,
     // Kept for the two Earth Alliance legacy gun positions; new craft use guns.
     gunNosePx: 0, gunSpreadPx: 0, turnRate: enemy.turnRate, thrust,

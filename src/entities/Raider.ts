@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { Beam } from './Beam';
 import { RAIDER_SPEC, ENEMY_FIGHTERS, enemyScale, anchorInWorld, ENEMY_ROLL_FRAMES, enemyRollTextureKey, type Anchor, type EnemyFighterSpec } from '../utils/fighterCatalog';
 
 export const RAIDER_KEY = RAIDER_SPEC.asset.key;
@@ -63,8 +64,8 @@ export class Raider extends Phaser.Physics.Arcade.Image {
     scene.events.on(Phaser.Scenes.Events.POST_UPDATE, this.syncDrives, this);
   }
 
-  /** Arcade flight only: weave at a comfortable visible range, then launch a slow visible pulse. */
-  fly(time: number, delta: number, targetX: number, targetY: number): RaiderPulse | null {
+  /** Arcade flight only: weave at a comfortable visible range, then fire the configured arcade weapon. */
+  fly(time: number, delta: number, targetX: number, targetY: number): RaiderPulse | Beam | null {
     this.updateRoll(time);
     const dx = targetX - this.x, dy = targetY - this.y;
     const distance = Math.hypot(dx, dy);
@@ -80,8 +81,9 @@ export class Raider extends Phaser.Physics.Arcade.Image {
     const [gx, gy] = this.projectAnchor(this.spec.guns[this.nextGun]);
     this.nextGun = (this.nextGun + 1) % this.spec.guns.length;
     const c = Math.cos(this.rotation), s = Math.sin(this.rotation);
-    return new RaiderPulse(this.scene, this.x + c * gx - s * gy,
-      this.y + s * gx + c * gy, this.rotation, pulseTextureKey(this.spec));
+    const x = this.x + c * gx - s * gy, y = this.y + s * gx + c * gy;
+    if (this.spec.weapon === 'beam') return new Beam(this.scene, x, y, this.rotation, 462, this.spec.pulseColor);
+    return new RaiderPulse(this.scene, x, y, this.rotation, pulseTextureKey(this.spec));
   }
 
   /** The sprite frames are genuine orthographic renders of a longitudinal roll.
@@ -204,7 +206,7 @@ export function makeRaiderPulseTexture(scene: Phaser.Scene): void {
   g.fillStyle(0xffffcb, 1).fillEllipse(11, 6, 9, 3);
   g.generateTexture(RAIDER_SHOT_KEY, 22, 12);
   for (const spec of ENEMY_FIGHTERS) {
-    if (spec.id === RAIDER_SPEC.id) continue;
+    if (spec.id === RAIDER_SPEC.id || spec.weapon === 'beam') continue;
     g.clear();
     g.fillStyle(spec.pulseColor, .3).fillEllipse(11, 6, 22, 12);
     g.fillStyle(spec.pulseColor, .95).fillEllipse(11, 6, 17, 7);

@@ -96,7 +96,7 @@ test('Thunderbolt GLB failure falls back to its own art, not Aurora', async ({pa
 });
 
 test('each new enemy uses its own silhouette, pulse artwork and hull capacity', async ({page}) => {
-  for (const spec of ENEMY_FIGHTERS.filter(s => s.id !== RAIDER_SPEC.id)) {
+  for (const spec of ENEMY_FIGHTERS.filter(s => s.id !== RAIDER_SPEC.id && s.weapon !== 'beam')) {
     await page.goto('?touch=0&encounter='+spec.encounter);
     await page.waitForFunction(()=>window.__B5__?.getState().raiders===1);
     const result = await page.evaluate(({hull,gunCount}) => {
@@ -224,10 +224,16 @@ test('all six playable fighters have a distinct menu entry and own handling', as
       const s=window.__B5__!.scene as any,p=s.ship;p.setRotation(0);
       const radius=p.body.radius;const guns=p.gunPositions;
       const count=s.bullets.length;s.shoot(s.time.now);
-      return {radius,guns,bolts:s.bullets.slice(count).map((b:any)=>[b.x-p.x,b.y-p.y])};
+      return {radius,guns,bolts:s.bullets.slice(count).map((b:any)=>[b.x-p.x,b.y-p.y]),
+        beams:s.children.getAll().filter((o:any)=>o.name==='nial-beam').map((b:any)=>[b.startX-p.x,b.startY-p.y])};
     });
     expect(fired.radius).toBe(info.bodyRadius);
-    expect(fired.bolts.length).toBe(spec.guns!.length);
+    if(spec.weapon==='beam'){
+      expect(fired.bolts).toHaveLength(0);
+      expect(fired.beams).toHaveLength(1);
+      expect(fired.beams[0][0]).toBeCloseTo(fired.guns[0][0],3);
+      expect(fired.beams[0][1]).toBeCloseTo(fired.guns[0][1],3);
+    }else expect(fired.bolts.length).toBe(spec.guns!.length);
     fired.bolts.forEach((point,i)=> {expect(point[0]).toBeCloseTo(fired.guns[i][0],3);expect(point[1]).toBeCloseTo(fired.guns[i][1],3);});
     await page.locator('#ship-skin summary').click();
     await expect(page.locator('#skin-patch-row')).toBeHidden();

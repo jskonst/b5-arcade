@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { Beam } from '../entities/Beam';
 import { Bullet } from '../entities/Bullet';
 import { Asteroid } from '../entities/Asteroid';
 import { Raider, RaiderPulse } from '../entities/Raider';
@@ -153,6 +154,7 @@ export class MainScene extends Phaser.Scene {
   private hull = STARFURY_HULL_MAX;
   private level = 1;
   private lastShot = 0;
+  private nextBeamGun = 0;
   private invulnUntil = 0;
   private rollReadyAt = 0;
   private gameOver = false;
@@ -181,6 +183,7 @@ export class MainScene extends Phaser.Scene {
     this.hull = STARFURY_HULL_MAX;
     this.level = 1;
     this.lastShot = 0;
+    this.nextBeamGun = 0;
     this.rollReadyAt = 0;
     this.gameOver = false;
     this.restarting = false;
@@ -756,6 +759,14 @@ export class MainScene extends Phaser.Scene {
     // Lateral spread shrinks with the roll, like the engine pods.
     const lateral = this.ship.spec.gunSpreadPx * Math.max(0.15, Math.abs(Math.cos(this.ship.rollAngle)));
     const guns = this.ship.gunPositions ?? [[this.ship.spec.gunNosePx, -lateral], [this.ship.spec.gunNosePx, lateral]];
+    if (this.ship.spec.weapon === 'beam') {
+      const [gx, gy] = guns[this.nextBeamGun];
+      this.nextBeamGun = (this.nextBeamGun + 1) % guns.length;
+      const x = this.ship.x + cos * gx - sin * gy, y = this.ship.y + sin * gx + cos * gy;
+      this.resolveBeam(new Beam(this, x, y, rad, BULLET_SPEED * 1.5, this.ship.spec.pulseColor!), true);
+      this.lastShot = time;
+      return;
+    }
     guns.forEach(([gx,gy]) => {
       const x = this.ship.x + cos * gx - sin * gy;
       const y = this.ship.y + sin * gx + cos * gy;
@@ -862,7 +873,8 @@ export class MainScene extends Phaser.Scene {
     for (const raider of this.raiders) {
       if (!this.patrol) this.wrapAround(raider, 100);
       const pulse = raider.fly(time, delta, this.ship.x, this.ship.y);
-      if (pulse) this.raiderPulses.push(pulse);
+      if (pulse instanceof Beam) this.resolveBeam(pulse, false);
+      else if (pulse) this.raiderPulses.push(pulse);
     }
     for (let i = this.raiderPulses.length - 1; i >= 0; i--) {
       const pulse = this.raiderPulses[i];
@@ -884,7 +896,12 @@ export class MainScene extends Phaser.Scene {
     this.bullets.splice(bi, 1);
     playFx(this, 'hitSpark', bullet.x, bullet.y, 0.7);
     bullet.destroy();
-    if (!raider.hit()) return;
+    this.damageRaider(raider);
+  }
+
+  private damageRaider(raider: Raider): void {
+    const ri = this.raiders.indexOf(raider);
+    if (ri < 0 || !raider.hit()) return;
     playFx(this, 'plasmaExplosion', raider.x, raider.y, 0.9);
     this.raiders.splice(ri, 1);
     raider.destroy();
@@ -901,6 +918,10 @@ export class MainScene extends Phaser.Scene {
     this.raiderPulses.splice(i, 1);
     const x = pulse.x, y = pulse.y;
     pulse.destroy();
+    this.damagePlayer(x, y);
+  }
+
+  private damagePlayer(x: number, y: number): void {
     if (this.ship.isRolling || this.time.now < this.invulnUntil) return;
     this.hull -= 1;
     this.rescuePod?.resetDwell();
@@ -910,6 +931,39 @@ export class MainScene extends Phaser.Scene {
       playFx(this, 'hitSpark', x, y, 0.8);
       this.updateHud();
     }
+  }
+
+  /** Match the regular pulse's hull tests, but sample a finite line once.
+   * The first obstruction ends the trace; lingering light never damages again. */
+  private resolveBeam(beam: Beam, player: boolean): void {
+    if (this.gameOver || this.travel?.getState().jumping) { beam.destroy(); return; }
+    const c = Math.cos(beam.direction), s = Math.sin(beam.direction);
+    for (let d = 0; d <= beam.range; d += 2) {
+      const x = beam.startX + c*d, y = beam.startY + s*d;
+      if (player) {
+        const asteroid = this.asteroids.find(a => a.active && Math.hypot(a.x-x,a.y-y) <= ASTEROID_RADIUS[a.size]*.92+3);
+        if (asteroid) {
+          beam.flash(d);
+          playFx(this, 'hitSpark', x, y, .7);
+          this.damageAsteroid(asteroid);
+          return;
+        }
+        const raider = this.raiders.find(r => r.active && r.overlapsHull(x,y,4));
+        if (raider) {
+          beam.flash(d);
+          playFx(this, 'hitSpark', x, y, .7);
+          this.damageRaider(raider);
+          return;
+        }
+      } else if (this.ship.active &&
+        Math.hypot(this.ship.x-x,this.ship.y-y) <= (this.ship.body as Phaser.Physics.Arcade.Body).halfWidth+5 &&
+        this.ship.overlapsAppearance(x,y,5)) {
+        beam.flash(d);
+        this.damagePlayer(x,y);
+        return;
+      }
+    }
+    beam.flash(beam.range);
   }
 
   private checkWaveCleared(): void {
@@ -940,6 +994,10 @@ export class MainScene extends Phaser.Scene {
     }
     playFx(this, 'hitSpark', bullet.x, bullet.y, 0.7, Phaser.Math.RadToDeg(Math.atan2(bullet.y - asteroid.y, bullet.x - asteroid.x)));
     bullet.destroy();
+    this.damageAsteroid(asteroid);
+  }
+
+  private damageAsteroid(asteroid: Asteroid): void {
     if (asteroid.size === 'small') {
       playFx(this, 'smallExplosion', asteroid.x, asteroid.y, 0.55);
     } else {
@@ -998,6 +1056,7 @@ export class MainScene extends Phaser.Scene {
 
   private beginJump(time: number): void {
     if (!this.travel || this.travel.getState().jumping) return;
+    this.children.getAll().filter(o => o instanceof Beam).forEach(o => o.destroy());
     this.travel.startJump(time, this.level + 1, this.ship.texture.key);
     this.physics.world.pause();
     this.ship.setAcceleration(0, 0);
