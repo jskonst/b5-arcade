@@ -196,7 +196,7 @@ export class Starfury extends Phaser.Physics.Arcade.Sprite {
   private applyRoll(roll: number): void {
     this.roll = roll;
     if (this.meshRenderer && this.meshTextureKey && this.meshRenderer.render(roll)) {
-      this.setScale(this.spec.displayScale);
+      this.setScale(this.spec.liveDisplayScale ?? this.spec.displayScale);
       if (this.texture.key !== this.meshTextureKey) this.setTexture(this.meshTextureKey);
       this.changeAppearanceRenderer('3d');
       return;

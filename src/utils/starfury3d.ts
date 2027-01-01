@@ -141,11 +141,12 @@ export class Starfury3D {
 
   private longitudinalBells(anchors: readonly ModelAnchor[]): [number, number][] {
     const points = [];
+    const scale = this.spec.liveDisplayScale ?? this.spec.displayScale;
     for (const [x,y,z] of anchors) {
       const pos = this.root.localToWorld(new THREE.Vector3(x, y, z));
       const projected = pos.clone().project(this.camera);
-      points.push({x: projected.x * this.spec.textureWidth / 2 * this.spec.displayScale,
-        y: -projected.y * this.spec.textureHeight / 2 * this.spec.displayScale, z: projected.z});
+      points.push({x: projected.x * this.spec.textureWidth / 2 * scale,
+        y: -projected.y * this.spec.textureHeight / 2 * scale, z: projected.z});
     }
     const visible: [number, number][] = [];
     for (const p of points.sort((a,b) => a.z - b.z)) {

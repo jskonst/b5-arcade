@@ -187,8 +187,9 @@ The ships share a scale based on the [Aurora reference](https://www.b5tech.org/e
 edition (Mongoose Publishing), p.81 (Delta-V length 16 m).
 The raider's span, approximately 34.7 m, is inferred from the miniature's
 128.56:59.25 width:length, not an independently confirmed canonical figure.
-The common game scale is ~4.76 pixels/metre. The raider's visible wings
-are therefore ~1.94 times wider than Starfury in the level top view.
+The common game scale is ~5.19 pixels/metre, calibrated by visible
+nose-to-tail length in each neutral render. The displayed span follows the
+original model proportions rather than stretching wings to a specified span.
 
 The selected model is the [Thingiverse Zephyr](https://www.thingiverse.com/thing:4134929),
 original design credited by the uploader to Nadab Göksu, remixed by
@@ -221,7 +222,12 @@ Frazi, в пятом Sentri. Далее встречаются уже откры
 | Frazi | Нарны | 15,8 м | 6 |
 | Sentri | Центавриане | 22,25 м | 4 |
 
-Масштаб единый по длине; размах Nial/Frazi/Sentri оценён по геометрии, а не
+Масштаб единый по видимой длине (пиксели с альфа >16, без прозрачных полей):
+Aurora = 1 (9,56 м и 49,64 игровых пикселя), Thunderbolt = 1,63, Delta-V = 1,67,
+Nial = 2,30, Frazi = 1,65 и Sentri = 2,33. Оригинальный 2D Aurora остаётся
+прежнего размера; его 3D-рендер калиброван по длине равномерным масштабированием.
+Игрок и противник используют одинаковую калибровку; геометрия не растягивается.
+Размах Nial/Frazi/Sentri оценён по геометрии, а не
 объявлен каноническим. У выбранной модели Thunderbolt размах отличается
 от 18,7 м с расправленными аэродинамическими поверхностями; геометрию
 не растягивали. Корпус и параметры манёвра являются игровыми, не каноническими.
@@ -252,7 +258,7 @@ Nial, Frazi, Sentri. **Encounter** независимо выбирает про�
 сохраняется в URL при переходе Arcade / Patrol и перезапуске.
 Примеры: `?ship=nial&encounter=frazi`, `?ship=zephyr&encounter=sentri`.
 Длина, корпус, точки залпа, манёвренность и скорость бочки определены для
-каждого корабля; цвета выстрелов различаются. Nial/Frazi используют те же
+каждого корабля; цвета выстрелов различаются. Nial стреляет короткими зелёными лучами поочерёдно из двух боковых точек (как игрок, так и противник), без летящих импульсов. Nial/Frazi используют те же
 16-кадровые рендеры оригинальных DXF (без распространения геометрии), Zephyr и
 Sentri — 3D с резервными 16-кадровыми анимациями. Zephyr получил новый
 направленный свет и тени, без изменения силуэта и исходной GLB.
