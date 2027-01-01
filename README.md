@@ -187,8 +187,9 @@ The ships share a scale based on the [Aurora reference](https://www.b5tech.org/e
 edition (Mongoose Publishing), p.81 (Delta-V length 16 m).
 The raider's span, approximately 34.7 m, is inferred from the miniature's
 128.56:59.25 width:length, not an independently confirmed canonical figure.
-The common game scale is ~4.76 pixels/metre. The raider's visible wings
-are therefore ~1.94 times wider than Starfury in the level top view.
+The common game scale is ~5.19 pixels/metre, calibrated by visible
+nose-to-tail length in each neutral render. The displayed span follows the
+original model proportions rather than stretching wings to a specified span.
 
 The selected model is the [Thingiverse Zephyr](https://www.thingiverse.com/thing:4134929),
 original design credited by the uploader to Nadab Göksu, remixed by
