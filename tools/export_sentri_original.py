@@ -23,12 +23,12 @@ def mat(name,c,rough=.44,metal=.35):
     p.inputs['Roughness'].default_value=rough
     return m
 
-violet=mat('Royal violet hull',(.19,.075,.29))
-wine=mat('Deep plum panels',(.11,.035,.16))
-gold=mat('Centauri bronze leading edge',(.48,.29,.06))
+violet=mat('Royal plum hull',(.115,.046,.09),.55,.22)
+wine=mat('Deep plum panels',(.072,.022,.047),.57,.22)
+gold=mat('Centauri bronze trim',(.43,.235,.055),.46,.32)
 gold_dark=mat('Bronze shadow',(.25,.13,.027))
 dark=mat('Dark glass and vents',(.025,.034,.045),.23)
-glass=mat('Cockpit tinted glass',(.055,.105,.15),.19,.25)
+glass=mat('Cockpit tinted glass',(.018,.035,.043),.25,.25)
 alloy=mat('Nozzle alloy',(.22,.19,.23))
 glow=mat('Drive glow',(.61,.24,.055))
 p=glow.node_tree.nodes.get('Principled BSDF')
@@ -72,24 +72,55 @@ for side in [-1,1]:
                 a=off+i*(M+1)+j
                 q=(a,a+1,a+M+2,a+M+1)
                 if layerId:q=tuple(reversed(q))
-                face(q, (1 if j>=10 else 0) if layerId==0 else (1 if j>=9 else 2))
+                face(q, (1 if j>=11 and i<16 else 0) if layerId==0 else (1 if j>=11 and i<20 else 2))
     for i in range(N):
         for j in [0,M]:
             a=i*(M+1)+j;b=(i+1)*(M+1)+j
-            face((a,b,b+layer,a+layer) if j==0 else (b,a,a+layer,b+layer),1 if j==M else 2)
+            face((a,b,b+layer,a+layer) if j==0 else (b,a,a+layer,b+layer),1 if j==M and i<20 else 2)
     for j in range(M):
         a=j;b=j+1;face((b,a,a+layer,b+layer),0)
-        a=N*(M+1)+j;b=a+1;face((a,b,b+layer,a+layer),1)
+        a=N*(M+1)+j;b=a+1;face((a,b,b+layer,a+layer),2)
     mesh('Swept crescent wing',verts,f,[violet,gold,wine],mi,True)
     # Curved transverse bands and subtle panel lines made from independent geometry.
-    for t in [.18,.36,.54,.72,.88]:
+    for t in [.24,.49,.73]:
         pts=[]
         for j in range(9):
             pt=list(station(t,j/10,side,1));pt[2]+=.004;pts.append(pt)
-        curve=bpy.data.curves.new('Wing panel line','CURVE');curve.dimensions='3D';curve.resolution_u=1;curve.bevel_depth=.006
+        curve=bpy.data.curves.new('Wing panel line','CURVE');curve.dimensions='3D';curve.resolution_u=1;curve.bevel_depth=.003
         spl=curve.splines.new('POLY');spl.points.add(len(pts)-1)
         for p,co in zip(spl.points,pts):p.co=(*co,1)
         o=bpy.data.objects.new('Panel seam',curve);bpy.context.collection.objects.link(o);o.data.materials.append(wine)
+
+# Gold inlays sit on the upper wing; they are independent geometric motifs,
+# not copied textures or the show's insignia.
+def wing_inlay(name, side, coords):
+    # Tessellate parameter space, following the curved airfoil instead of
+    # a flat polygon which clips through the wing between its vertices.
+    vertices=[];faces=[]
+    subdivisions=8
+    for k in range(1,len(coords)-1):
+        a,b,c=coords[0],coords[k],coords[k+1]
+        local={}
+        for i in range(subdivisions+1):
+            for j in range(subdivisions-i+1):
+                u=i/subdivisions; v=j/subdivisions
+                t=a[0]*(1-u-v)+b[0]*u+c[0]*v
+                frac=a[1]*(1-u-v)+b[1]*u+c[1]*v
+                p=list(station(t,frac,side,1));p[2]+=.009
+                local[i,j]=len(vertices);vertices.append(tuple(p))
+        def triangle(points):
+            ids=tuple(local[p] for p in points)
+            faces.append(ids if side==-1 else tuple(reversed(ids)))
+        for i in range(subdivisions):
+            for j in range(subdivisions-i):
+                triangle([(i,j),(i+1,j),(i,j+1)])
+                if i+j<subdivisions-1: triangle([(i+1,j),(i+1,j+1),(i,j+1)])
+    mesh(name,vertices,faces,[gold],smooth=True)
+
+for side in [-1,1]:
+    wing_inlay('Inner bronze wedge',side,[(.19,.88),(.30,.34),(.44,.69),(.38,.93)])
+    wing_inlay('Flying pennant inlay',side,[(.61,.62),(.83,.79),(.73,.88),(.63,.78),(.55,.89)])
+    wing_inlay('Pennant accent',side,[(.65,.53),(.76,.67),(.70,.71)])
 
 def ellipsoid(name,loc,scale,material):
     bpy.ops.mesh.primitive_uv_sphere_add(segments=28,ring_count=14,location=loc)
@@ -104,8 +135,22 @@ def cyl_x(name,loc,r,depth,material):
 
 ellipsoid('Tapered central fuselage',(-.27,0,.07),(.77,.15,.19),violet)
 ellipsoid('Dorsal spine',(-.52,0,.21),(.49,.057,.12),wine)
-ellipsoid('Cockpit surround',(.20,0,.13),(.36,.14,.145),gold_dark)
-ellipsoid('Tinted canopy',(.33,0,.18),(.21,.105,.098),glass)
+# Low rectangular, faceted canopy with a broad angular windshield and
+# sculpted central nose; the earlier spherical cockpit looked like a jewel.
+def cockpit_section(name, cross_sections, material):
+    verts=[]
+    for x,w,bottom,top in cross_sections:
+        verts.extend([(x,-w,bottom),(x,w,bottom),(x,w*.78,top),(x,-w*.78,top)])
+    faces=[(3,2,1,0)]
+    for i in range(len(cross_sections)-1):
+        for j in range(4):
+            a=4*i+j; b=4*i+(j+1)%4
+            faces.append((a,b,b+4,a+4))
+    end=4*(len(cross_sections)-1); faces.append((end,end+1,end+2,end+3))
+    return mesh(name,verts,faces,[material])
+cockpit_section('Faceted cockpit nacelle', [(-.30,.16,.03,.18),(.12,.22,.02,.22),(.54,.18,.01,.17),(.73,.11,.00,.075)], violet)
+cockpit_section('Canopy glass', [(-.06,.152,.19,.22),(.18,.165,.20,.29),(.43,.140,.16,.24),(.52,.105,.12,.17)], glass)
+cockpit_section('Nose bronze band', [( .52,.14,.085,.17),(.56,.132,.075,.15)], gold_dark)
 for s in [-1,1]:
     t=.39
     y=s*1.38*t

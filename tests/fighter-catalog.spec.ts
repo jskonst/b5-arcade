@@ -271,3 +271,49 @@ test('mobile fighter selection fits the viewport and keeps the separate encounte
   await page.waitForFunction(()=> (window.__B5__?.scene as any)?.ship?.appearanceReady);
   expect(await page.evaluate(()=>window.__B5__!.getState())).toMatchObject({playerShip:'frazi',mode:'patrol',enemyTypes:['centauri-sentri']});
 });
+
+test('Thunderbolt has a larger level silhouette, warmer drives and faster arcade cadence', async ({page}) => {
+  // Stabilize browser frame timing by deliberately exercising the real fallback path.
+  await page.route('**/*.glb', r=>r.abort());
+  const stats:{width:number;height:number;times:number[];amber:number[];body:number;hitRadius:number}[]=[];
+  for(const id of ['aurora','thunderbolt']){
+    await page.goto('?touch=0&ship='+id);
+    await page.waitForFunction(()=> (window.__B5__?.scene as any)?.ship?.appearanceReady);
+    const silhouette=await page.evaluate(()=>{
+      const s=window.__B5__!.scene as any, p=s.ship, f=p.frame;
+      const canvas=document.createElement('canvas');canvas.width=f.cutWidth;canvas.height=f.cutHeight;
+      const ctx=canvas.getContext('2d')!;
+      ctx.drawImage(f.source.image,f.cutX,f.cutY,f.cutWidth,f.cutHeight,0,0,canvas.width,canvas.height);
+      const rgba=ctx.getImageData(0,0,canvas.width,canvas.height).data;
+      let minX=canvas.width,minY=canvas.height,maxX=-1,maxY=-1;
+      for(let y=0;y<canvas.height;y++)for(let x=0;x<canvas.width;x++)if(rgba[4*(y*canvas.width+x)+3]>16){
+        minX=Math.min(minX,x);minY=Math.min(minY,y);maxX=Math.max(maxX,x);maxY=Math.max(maxY,y);
+      }
+      const original=s.shoot.bind(s);const times:number[]=[];
+      s.shotTimes=times;s.shoot=(time:number)=>{times.push(time);original(time)};
+      return {width:(maxX-minX+1)*p.scaleX,height:(maxY-minY+1)*p.scaleY, body:p.body.halfWidth,hitRadius:p.spec.hitRadius};
+    });
+    await page.keyboard.down('w');
+    await page.waitForFunction(()=> (window.__B5__!.scene as any).exhaust.some((x:any)=>x.visible));
+    const amber=await page.evaluate(()=>{
+      const s=window.__B5__!.scene as any,jet=s.exhaust.find((e:any)=>e.visible);
+      const c=document.createElement('canvas');c.width=14;c.height=4;const ctx=c.getContext('2d')!;
+      ctx.drawImage(jet.texture.getSourceImage(),0,0);return [...ctx.getImageData(6,1,1,1).data];
+    });
+    await page.keyboard.up('w');
+    await page.keyboard.down('Space');
+    await page.waitForFunction(()=> (window.__B5__!.scene as any).shotTimes.length>=5);
+    await page.keyboard.up('Space');
+    const times=await page.evaluate(()=> (window.__B5__!.scene as any).shotTimes as number[]);
+    stats.push({...silhouette,times,amber});
+  }
+  expect(stats[1].width).toBeGreaterThan(stats[0].width);
+  expect(Math.hypot(stats[1].width,stats[1].height)).toBeGreaterThan(Math.hypot(stats[0].width,stats[0].height));
+  expect(stats[0].amber[2]).toBeGreaterThan(stats[0].amber[0]);
+  expect(stats[1].amber[0]).toBeGreaterThan(stats[1].amber[2]);
+  const interval=(times:number[])=> (times[4]-times[0])/4;
+  expect(interval(stats[0].times)).toBeGreaterThanOrEqual(250);
+  expect(interval(stats[1].times)).toBeGreaterThanOrEqual(160);
+  expect(interval(stats[1].times)).toBeLessThan(interval(stats[0].times));
+  expect(stats[1].body).toBeCloseTo(stats[1].hitRadius*.40,0);
+});

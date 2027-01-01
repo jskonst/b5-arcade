@@ -22,6 +22,10 @@ import { mountSkinControls } from '../utils/starfuryAppearance';
 import { TouchControls } from '../input/TouchControls';
 import { TurnIntents } from '../input/turnIntents';
 import {
+  AMBER_EXHAUST_KEYS,
+  AMBER_NOZZLE_KEY,
+  AMBER_RETRO_KEY,
+  AMBER_STRAFE_JET_KEY,
   ASTEROID_RADIUS,
   AsteroidSize,
   EXHAUST_KEYS,
@@ -492,7 +496,7 @@ export class MainScene extends Phaser.Scene {
       sin * this.ship.spec.thrust * thrust + cos * sideAcceleration);
     this.nozzleState = {thrust, strafe: sideAcceleration / STRAFE_THRUST, turn: turnPower};
 
-    if ((this.keys.space.isDown || touch.fire) && time - this.lastShot >= FIRE_INTERVAL) {
+    if ((this.keys.space.isDown || touch.fire) && time - this.lastShot >= (this.ship.spec.shotIntervalMs ?? FIRE_INTERVAL)) {
       this.shoot(time);
     }
 
@@ -551,6 +555,11 @@ export class MainScene extends Phaser.Scene {
       for (const bank of [this.retro,this.engineGlow,this.sideGlow,this.sideJet,this.turnJet]) bank.forEach(jet=>jet.setVisible(false));
       return;
     }
+    const amber = this.ship.spec.drivePalette === 'amber';
+    const exhaustKeys = amber ? AMBER_EXHAUST_KEYS : EXHAUST_KEYS;
+    const retroKey = amber ? AMBER_RETRO_KEY : RETRO_KEY;
+    const nozzleKey = amber ? AMBER_NOZZLE_KEY : NOZZLE_KEY;
+    const strafeKey = amber ? AMBER_STRAFE_JET_KEY : STRAFE_JET_KEY;
     const span = this.ship.enginePodSpan;
     const ivanova = this.ship.usesIvanovaSprite;
     const projectedAft = this.ship.aftBells3d;
@@ -570,7 +579,7 @@ export class MainScene extends Phaser.Scene {
       jet.setVisible(thrusting && bell !== undefined);
       if (!bell || !thrusting) return;
       const [x, y] = bell;
-      const frame = EXHAUST_KEYS[(Math.floor(time / 60) + i) % EXHAUST_KEYS.length];
+      const frame = exhaustKeys[(Math.floor(time / 60) + i) % exhaustKeys.length];
       if (jet.texture.key !== frame) jet.setTexture(frame);
       jet.setPosition(this.ship.x + cos * x - sin * y, this.ship.y + sin * x + cos * y)
         .setAngle(angle + 180).setScale(1.3 + thrust * 0.84, 1.8);
@@ -589,10 +598,11 @@ export class MainScene extends Phaser.Scene {
       const phase = elapsed < 0 ? 190 : elapsed % STRAFE_PUFF_INTERVAL;
       const fade = phase < 45 ? 1 : phase < 95 ? 0.65 : phase < 125 ? 0.32 : 0;
       const pulse = fade * sideFire * (elapsed < STRAFE_PUFF_INTERVAL ? 1 : 0.8);
+      if (this.retro[i].texture.key!==retroKey) this.retro[i].setTexture(retroKey);
       this.retro[i].setPosition(x + cos * fore, y + sin * fore).setAngle(angle)
         .setVisible(reversing).setScale((0.44 + Math.max(0, -thrust) * 0.30) * flutter, 0.56);
-      const aftKey = reversing ? NOZZLE_KEY : NOZZLE_COLD_KEY;
-      const sideKey = pulse > 0.1 ? NOZZLE_KEY : NOZZLE_COLD_KEY;
+      const aftKey = reversing ? nozzleKey : NOZZLE_COLD_KEY;
+      const sideKey = pulse > 0.1 ? nozzleKey : NOZZLE_COLD_KEY;
       if (this.engineGlow[i].texture.key !== aftKey) this.engineGlow[i].setTexture(aftKey);
       if (this.sideGlow[i].texture.key !== sideKey) this.sideGlow[i].setTexture(sideKey);
       // The forward bell lights on reverse; the main bell lights on forward thrust.
@@ -601,6 +611,7 @@ export class MainScene extends Phaser.Scene {
         .setScale(0.24, 0.40).setAlpha(reversing ? 1 : 0.73).setVisible(!active);
       this.sideGlow[i].setPosition(x + cos*podMid, y + sin*podMid).setAngle(angle + side * 90)
         .setScale(0.20, 0.30).setAlpha(0.65 + pulse * 0.35).setVisible(true);
+      if (this.sideJet[i].texture.key!==strafeKey) this.sideJet[i].setTexture(strafeKey);
       this.sideJet[i].setPosition(x + cos*podMid, y + sin*podMid).setAngle(angle + side * 90)
         .setVisible(pulse > 0.1).setAlpha(pulse)
         .setScale(phase < 45 ? 1.60 : 1.28, 1.70);
@@ -620,7 +631,7 @@ export class MainScene extends Phaser.Scene {
       const bank = forward ? forwardBells : bells;
       const bell = bank.find(([, y]) => y * side > 0) ?? [forward ? fore : -aft, side * span];
       const [localX, localY] = bell;
-      const texture = forward ? RETRO_KEY : EXHAUST_KEYS[Math.floor(time / 60) % EXHAUST_KEYS.length];
+      const texture = forward ? retroKey : exhaustKeys[Math.floor(time / 60) % exhaustKeys.length];
       if (this.turnJet[i].texture.key !== texture) this.turnJet[i].setTexture(texture);
       this.turnJet[i].setPosition(this.ship.x + cos * localX - sin * localY,
         this.ship.y + sin * localX + cos * localY)
