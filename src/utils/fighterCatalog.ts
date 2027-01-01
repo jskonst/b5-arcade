@@ -103,6 +103,10 @@ export interface PlayerFighterSpec {
   guns?: readonly ModelAnchor[];
   pulseColor?: number;
   rollDurationMs?: number;
+  /** Per-craft arcade firing cadence and visible drive palette. */
+  shotIntervalMs?: number;
+  drivePalette?: 'amber';
+  alphaCollision?: boolean;
   gunNosePx: number;
   gunSpreadPx: number;
   turnRate: number;
@@ -125,10 +129,11 @@ export const THUNDERBOLT_SPEC: PlayerFighterSpec = {
   id: 'thunderbolt', label: 'SA-32A Thunderbolt', faction: 'Earth Alliance',
   lengthM:15.54, spanM:15.54*755.76124/991.24829, hull:6,
   asset:{model:'thunderbolt-web.glb',image:'thunderbolt-top.png',key:'thunderbolt-top',liveKey:'thunderbolt-live-3d',notice:'thunderbolt.LICENSE.md'},
-  textureWidth:256, textureHeight:256, displayScale:.34, hitRadius:72,
+  textureWidth:256, textureHeight:256, displayScale:.40, hitRadius:115, alphaCollision:true,
   camera:{halfWidth:1.26,halfHeight:1.26,tiltX:0},
   aft:thunderboltBank(-.87), fore:thunderboltBank(.16), skin:false,
-  gunNosePx:35, gunSpreadPx:2.5, turnRate:220, thrust:300,
+  shotIntervalMs:160, drivePalette:'amber',
+  gunNosePx:35 * .40/.34, gunSpreadPx:2.5 * .40/.34, turnRate:220, thrust:300,
 };
 /** Shared art and scale for a ship regardless of whether a human or AI flies it.
  * Mark Kane's credited renders deliberately remain render-only (no GLB).

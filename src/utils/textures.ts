@@ -29,6 +29,10 @@ export const ASTEROID_SCORE: Record<AsteroidSize, number> = {
 export const BULLET_KEY = 'bullet';
 export const COLORED_BULLET_KEY = 'bullet-neutral';
 export const EXHAUST_KEYS = ['exhaust-0', 'exhaust-1', 'exhaust-2', 'exhaust-3'] as const;
+export const AMBER_EXHAUST_KEYS = EXHAUST_KEYS.map(key => key + '-amber');
+export const AMBER_RETRO_KEY = 'retro-amber';
+export const AMBER_STRAFE_JET_KEY = 'strafe-jet-amber';
+export const AMBER_NOZZLE_KEY = 'nozzle-amber';
 export const RETRO_KEY = 'retro';
 export const STRAFE_JET_KEY = 'strafe-jet';
 export const NOZZLE_KEY = 'nozzle';
@@ -143,14 +147,14 @@ export function makeStarfuryTexture(scene: Phaser.Scene): void {
 
 export function makeThrustTextures(scene: Phaser.Scene): void {
   // The root is at x=0. A small white-blue core tapers into a translucent wake.
-  function plume(key: string, length: number, height: number): void {
+  function plume(key: string, length: number, height: number, amber = false): void {
     canvasTexture(scene, key, length, height, (ctx) => {
       const mid = height / 2;
       const paint = ctx.createLinearGradient(0, mid, length, mid);
-      paint.addColorStop(0, 'rgba(230, 249, 255, 0.96)');
-      paint.addColorStop(0.26, 'rgba(162, 222, 255, 0.88)');
-      paint.addColorStop(0.66, 'rgba(86, 164, 255, 0.53)');
-      paint.addColorStop(1, 'rgba(47, 108, 255, 0)');
+      paint.addColorStop(0, amber ? 'rgba(255,244,218,0.96)' : 'rgba(230, 249, 255, 0.96)');
+      paint.addColorStop(0.26, amber ? 'rgba(255,179,73,0.88)' : 'rgba(162, 222, 255, 0.88)');
+      paint.addColorStop(0.66, amber ? 'rgba(255,101,28,0.53)' : 'rgba(86, 164, 255, 0.53)');
+      paint.addColorStop(1, amber ? 'rgba(220,63,12,0)' : 'rgba(47, 108, 255, 0)');
       ctx.fillStyle = paint;
       ctx.beginPath();
       ctx.moveTo(0, mid - height * 0.27);
@@ -159,7 +163,7 @@ export function makeThrustTextures(scene: Phaser.Scene): void {
       ctx.closePath();
       ctx.fill();
 
-      ctx.fillStyle = 'rgba(241, 252, 255, 0.82)';
+      ctx.fillStyle = amber ? 'rgba(255,248,225,0.82)' : 'rgba(241, 252, 255, 0.82)';
       ctx.fillRect(0, mid - 1, Math.max(2, length * 0.21), 2);
     });
   }
@@ -173,32 +177,38 @@ export function makeThrustTextures(scene: Phaser.Scene): void {
   const palette: Record<string, string> = {
     w: '#f5fcff', i: '#aedfff', b: 'rgba(107,177,255,0.66)', c: 'rgba(71,125,240,0.34)'
   };
-  EXHAUST_KEYS.forEach((key, index) => {
+  const amberPalette: Record<string, string> = {
+    w: '#fff5db', i: '#ffc16a', b: 'rgba(255,117,43,0.75)', c: 'rgba(231,65,21,0.41)'
+  };
+  for (const [keys, colors] of [[EXHAUST_KEYS, palette], [AMBER_EXHAUST_KEYS, amberPalette]] as const) keys.forEach((key, index) => {
     canvasTexture(scene, key, 14, 4, (ctx) => {
       wakeFrames[index].forEach((row, y) => [...row].forEach((pixel, x) => {
         if (pixel === '.') return;
-        ctx.fillStyle = palette[pixel];
+        ctx.fillStyle = colors[pixel];
         ctx.fillRect(x, y, 1, 1);
       }));
     });
     scene.textures.get(key).setFilter(Phaser.Textures.FilterMode.NEAREST);
   });
   plume(RETRO_KEY, 14, 8);
+  plume(AMBER_RETRO_KEY, 14, 8, true);
   // Maneuvering gas, not a copy of the main/retro plume. Two white pixels at the bell.
-  canvasTexture(scene, STRAFE_JET_KEY, 7, 4, (ctx) => {
-    ctx.fillStyle = 'rgba(95,177,236,0.43)';
+  for (const [key, amber] of [[STRAFE_JET_KEY, false], [AMBER_STRAFE_JET_KEY, true]] as const) {
+  canvasTexture(scene, key, 7, 4, (ctx) => {
+    ctx.fillStyle = amber ? 'rgba(255,103,34,0.43)' : 'rgba(95,177,236,0.43)';
     ctx.fillRect(1, 0, 3, 1);
     ctx.fillRect(2, 3, 2, 1);
     ctx.fillRect(5, 1, 2, 1);
-    ctx.fillStyle = 'rgba(145,218,250,0.78)';
+    ctx.fillStyle = amber ? 'rgba(255,170,75,0.78)' : 'rgba(145,218,250,0.78)';
     ctx.fillRect(1, 1, 4, 1);
     ctx.fillRect(1, 2, 3, 1);
-    ctx.fillStyle = '#eefcff';
+    ctx.fillStyle = amber ? '#fff1cb' : '#eefcff';
     ctx.fillRect(0, 1, 2, 2);
   });
-  scene.textures.get(STRAFE_JET_KEY).setFilter(Phaser.Textures.FilterMode.NEAREST);
+  scene.textures.get(key).setFilter(Phaser.Textures.FilterMode.NEAREST);
+  }
   // Recessed circular bell with a ribbed rim; the top-view sprite foreshortens it.
-  for (const [key, firing] of [[NOZZLE_COLD_KEY, false], [NOZZLE_KEY, true]] as const) {
+  for (const [key, firing] of [[NOZZLE_COLD_KEY, false], [NOZZLE_KEY, true], [AMBER_NOZZLE_KEY, true]] as const) {
     canvasTexture(scene, key, 16, 16, (ctx) => {
       const disc = (radius: number, fill: string | CanvasGradient) => {
         ctx.beginPath(); ctx.arc(8, 8, radius, 0, Math.PI * 2); ctx.fillStyle = fill; ctx.fill();
@@ -216,9 +226,9 @@ export function makeThrustTextures(scene: Phaser.Scene): void {
       disc(5.1, '#101925');
       if (firing) {
         const core = ctx.createRadialGradient(8, 8, 0, 8, 8, 4.5);
-        core.addColorStop(0, '#f2fcff');
-        core.addColorStop(0.5, '#bde7ff');
-        core.addColorStop(1, '#315a7e');
+        core.addColorStop(0, key === AMBER_NOZZLE_KEY ? '#fff5de' : '#f2fcff');
+        core.addColorStop(0.5, key === AMBER_NOZZLE_KEY ? '#ffb556' : '#bde7ff');
+        core.addColorStop(1, key === AMBER_NOZZLE_KEY ? '#984017' : '#315a7e');
         disc(4.5, core);
       }
     });

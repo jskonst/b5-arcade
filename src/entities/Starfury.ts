@@ -37,7 +37,7 @@ export class Starfury extends Phaser.Physics.Arcade.Sprite {
     this.levelTexture = spec.asset.key;
     if (spec.asset.rollKey && scene.textures.exists(spec.asset.rollKey) &&
         scene.textures.get(spec.asset.rollKey).has(String(ENEMY_ROLL_FRAMES - 1))) this.bakedRollKey = spec.asset.rollKey;
-    if (spec.propulsion) {
+    if (spec.propulsion || spec.alphaCollision) {
       const canvas = document.createElement('canvas');
       canvas.width=spec.textureWidth;canvas.height=spec.textureHeight;
       const ctx=canvas.getContext('2d',{willReadFrequently:true});
