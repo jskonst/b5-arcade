@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { AURORA_SPEC } from '../src/utils/fighterCatalog';
 
 const state = (page: Page) => page.evaluate(() => window.__B5__!.getState());
 const visiblePuffs = (page: Page) => page.evaluate(() => {
@@ -111,8 +112,8 @@ test('larger live ship and short yaw plumes preserve drifting velocity', async (
     };
   });
   const initial=await snapshot();
-  expect(initial.width).toBeCloseTo(146*0.34,1);
-  expect(initial.height).toBeCloseTo(254*0.34,1);
+  expect(initial.width).toBeCloseTo(146*AURORA_SPEC.liveDisplayScale!,1);
+  expect(initial.height).toBeCloseTo(254*AURORA_SPEC.liveDisplayScale!,1);
   await page.keyboard.down('w');
   try { await expect.poll(async()=> (await snapshot()).vx).toBeGreaterThan(100); }
   finally {await page.keyboard.up('w');}
@@ -175,7 +176,7 @@ test('A/D yaw plumes point forward and aft from opposite pods while Z/C stays un
   // The actual 146×254 live texture has front bells near x=104, aft near x=39.
   const snapshot = () => page.evaluate(() => {
     const scene = window.__B5__!.scene as unknown as {
-      ship:{x:number;y:number;angle:number;foreBells3d:[number,number][];aftBells3d:[number,number][];enginePodSpan:number};
+      ship:{x:number;y:number;angle:number;foreBells3d:[number,number][];aftBells3d:[number,number][];enginePodSpan:number;scaleX:number};
       turnJet:{visible:boolean;x:number;y:number;angle:number}[];
       sideJet:{visible:boolean;x:number;y:number;angle:number}[];
     };
@@ -184,7 +185,7 @@ test('A/D yaw plumes point forward and aft from opposite pods while Z/C stays un
       const dx=j.x-scene.ship.x, dy=j.y-scene.ship.y;
       const x=c*dx+s*dy, y=-s*dx+c*dy;
       const bank=index===0?scene.ship.foreBells3d:scene.ship.aftBells3d;
-      return {x:x/.34+73,y:y/.34+127,angle:((j.angle-scene.ship.angle+540)%360)-180,error:Math.min(...bank.map(([bx,by])=>Math.hypot(x-bx,y-by))),span:scene.ship.enginePodSpan};
+      return {x:x/scene.ship.scaleX+73,y:y/scene.ship.scaleX+127,angle:((j.angle-scene.ship.angle+540)%360)-180,error:Math.min(...bank.map(([bx,by])=>Math.hypot(x-bx,y-by))),span:scene.ship.enginePodSpan,scale:scene.ship.scaleX};
     };
     return {strafe:scene.sideJet.filter(j=>j.visible).map(j=>local(j)),turn:scene.turnJet.filter(j=>j.visible).map(local)};
   });
@@ -210,7 +211,7 @@ test('A/D yaw plumes point forward and aft from opposite pods while Z/C stays un
       const jet=value.strafe[0];
       // Exact coordinates of the accepted PR17 translation effect.
       expect(jet.x).toBeCloseTo(73,5);
-      expect(Math.abs(jet.y-127)*.34).toBeCloseTo(jet.span,5);
+      expect(Math.abs(jet.y-127)*jet.scale).toBeCloseTo(jet.span,5);
       expect(Math.sign(jet.y-127)).toBe(key==='c'?-1:1);
     } finally {await page.keyboard.up(key);}
     await expect.poll(async()=> (await snapshot()).strafe.length).toBe(0);

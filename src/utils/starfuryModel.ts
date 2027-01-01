@@ -1,3 +1,5 @@
+import { AURORA_REFERENCE_SCALE } from './shipSpecs';
+
 /**
  * Original procedural SA-23 Starfury, top view (nose = +X, wingspan = Y).
  * Broad swept wing with a shallow-V trailing edge, short pointed nose with a small green
@@ -15,7 +17,7 @@ export const STARFURY_PNG_KEY = 'starfury-top';
 export const STARFURY_PNG_W = 146;
 export const STARFURY_PNG_H = 254;
 /** ~86 px wingspan × 50 px length; original PNG is not redrawn. */
-export const STARFURY_DISPLAY_SCALE = 0.34;
+export const STARFURY_DISPLAY_SCALE = AURORA_REFERENCE_SCALE;
 export const STARFURY_FRAME_COUNT = 16;
 /** Texture-space radius (~20 world px at this display scale). */
 export const STARFURY_HIT_RADIUS = 60;

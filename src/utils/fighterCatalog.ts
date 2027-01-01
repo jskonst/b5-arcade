@@ -1,4 +1,4 @@
-import { RAIDER_HULL_MAX, RAIDER_LENGTH_M, RAIDER_SPAN_M, STARFURY_HULL_MAX, STARFURY_LENGTH_M, STARFURY_SPAN_M, WORLD_PIXELS_PER_METER } from './shipSpecs';
+import { RAIDER_HULL_MAX, RAIDER_LENGTH_M, RAIDER_SPAN_M, STARFURY_HULL_MAX, STARFURY_LENGTH_M, STARFURY_SPAN_M, fighterDisplayScale, AURORA_REFERENCE_SCALE, AURORA_REFERENCE_LENGTH_PX } from './shipSpecs';
 
 /** Per-ship, texture-space coordinates. Every top view points along +X. */
 export type Anchor = readonly [x: number, y: number];
@@ -94,6 +94,10 @@ export interface PlayerFighterSpec {
   textureWidth: number;
   textureHeight: number;
   displayScale: number;
+  /** Neutral render alpha bounds (threshold >16), excluding transparent padding. */
+  visibleLengthPx: number;
+  /** Optional distinct neutral live-render scale, preserving the original fallback. */
+  liveDisplayScale?: number;
   hitRadius: number;
   camera: { halfWidth: number; halfHeight: number; tiltX: number; modelRotateX?: number };
   aft: readonly ModelAnchor[];
@@ -120,22 +124,23 @@ export const AURORA_SPEC: PlayerFighterSpec = {
   id: 'aurora', label: 'SA-23 Aurora Starfury', faction: 'Earth Alliance',
   lengthM: STARFURY_LENGTH_M, spanM: STARFURY_SPAN_M, hull: STARFURY_HULL_MAX,
   asset: {model: 'starfury-ivanova-web.glb', image: 'starfury-top.png', key: 'starfury-top', liveKey: 'starfury-live-3d'},
-  textureWidth:146, textureHeight:254, displayScale:.34, hitRadius:60,
+  textureWidth:146, textureHeight:254, displayScale:AURORA_REFERENCE_SCALE, visibleLengthPx:AURORA_REFERENCE_LENGTH_PX, liveDisplayScale:fighterDisplayScale(STARFURY_LENGTH_M,132), hitRadius:60,
   camera:{halfWidth:1.371, halfHeight:1.774, tiltX:1},
   aft:auroraBank(-.65), fore:auroraBank(.72), skin:true,
-  gunNosePx:73*.34, gunSpreadPx:12, turnRate:280, thrust:340,
+  gunNosePx:73*AURORA_REFERENCE_SCALE, gunSpreadPx:12, turnRate:280, thrust:340,
 };
+const thunderboltScale = fighterDisplayScale(15.54, 218);
 const thunderboltBank = (x: number): ModelAnchor[] =>
   [-.69,.69].flatMap(y => [-.31,.31].map(z => [x,y,z] as const));
 export const THUNDERBOLT_SPEC: PlayerFighterSpec = {
   id: 'thunderbolt', label: 'SA-32A Thunderbolt', faction: 'Earth Alliance',
   lengthM:15.54, spanM:15.54*755.76124/991.24829, hull:6,
   asset:{model:'thunderbolt-web.glb',image:'thunderbolt-top.png',key:'thunderbolt-top',liveKey:'thunderbolt-live-3d',notice:'thunderbolt.LICENSE.md'},
-  textureWidth:256, textureHeight:256, displayScale:.40, hitRadius:115, alphaCollision:true,
+  textureWidth:256, textureHeight:256, displayScale:thunderboltScale, visibleLengthPx:218, hitRadius:115, alphaCollision:true,
   camera:{halfWidth:1.26,halfHeight:1.26,tiltX:0},
   aft:thunderboltBank(-.87), fore:thunderboltBank(.16), skin:false,
   shotIntervalMs:160, drivePalette:'amber',
-  gunNosePx:35 * .40/.34, gunSpreadPx:2.5 * .40/.34, turnRate:220, thrust:300,
+  gunNosePx:35 * thunderboltScale/AURORA_REFERENCE_SCALE, gunSpreadPx:2.5 * thunderboltScale/AURORA_REFERENCE_SCALE, turnRate:220, thrust:300,
 };
 /** Shared art and scale for a ship regardless of whether a human or AI flies it.
  * Mark Kane's credited renders deliberately remain render-only (no GLB).
@@ -152,7 +157,7 @@ function playableEnemy(id: PlayerShipId, enemy: EnemyFighterSpec, half: number, 
     asset: { model: enemy.asset.model, image: enemy.asset.image, key: enemy.asset.key,
       liveKey: enemy.asset.key + '-player-3d', notice: enemy.asset.notice,
       rollKey: enemy.asset.roll || rollImage ? enemyRollTextureKey(enemy) : undefined, rollImage },
-    textureWidth: size, textureHeight: size, displayScale: enemyScale(enemy), hitRadius: enemy.broadRadiusPx,
+    textureWidth: size, textureHeight: size, displayScale: enemyScale(enemy), visibleLengthPx: enemy.visibleLengthPx, hitRadius: enemy.broadRadiusPx,
     camera: {halfWidth: half, halfHeight: half, tiltX: 0, modelRotateX},
     aft: anchors(enemy.drives), fore: [], skin: false, propulsion: thrustType,
     guns: anchors(enemy.guns), weapon: enemy.weapon, pulseColor: id === 'zephyr' ? 0xffdf36 : enemy.pulseColor,
@@ -181,7 +186,7 @@ export function enemySpecForLevel(level: number, encounter: string | null, index
 }
 
 export function enemyScale(spec: EnemyFighterSpec): number {
-  return spec.lengthM * WORLD_PIXELS_PER_METER / spec.visibleLengthPx;
+  return fighterDisplayScale(spec.lengthM, spec.visibleLengthPx);
 }
 
 export function anchorInWorld(spec: EnemyFighterSpec, [x, y]: Anchor): Anchor {

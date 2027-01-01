@@ -24,7 +24,7 @@ test('catalog includes only shippable, locally attributed craft', () => {
   }
   expect(AURORA_SPEC.hull).toBe(6);
   expect(RAIDER_SPEC.hull).toBe(4);
-  expect(enemyScale(RAIDER_SPEC) * 104).toBeCloseTo(76.1, 1);
+  expect(enemyScale(RAIDER_SPEC) * 104).toBeCloseTo(16/9.56 * 146*.34, 4);
   expect(anchorInWorld(RAIDER_SPEC, [128,128])).toEqual([0,0]);
 });
 
@@ -321,5 +321,48 @@ test('Thunderbolt has a larger level silhouette, warmer drives and faster arcade
   expect(interval(stats[0].times)).toBeGreaterThanOrEqual(250);
   expect(interval(stats[1].times)).toBeGreaterThanOrEqual(160);
   expect(interval(stats[1].times)).toBeLessThan(interval(stats[0].times));
-  expect(stats[1].body).toBeCloseTo(stats[1].hitRadius*.40,0);
+  expect(Math.abs(stats[1].body-stats[1].hitRadius*THUNDERBOLT_SPEC.displayScale)).toBeLessThan(1.01);
+});
+
+
+test('neutral live and fallback silhouettes share one physical length scale',async ({page})=>{
+  test.setTimeout(90_000);
+  const target=146*.34/9.56;
+  for(const fallback of [false,true]){
+    if(fallback) await page.route('**/*.glb',r=>r.abort());
+    for(const spec of PLAYER_FIGHTERS){
+      await page.goto('?touch=0&ship='+spec.id+'&encounter='+((spec.id==='aurora'||spec.id==='thunderbolt')?'nial':({'zephyr':'raiders','frazi':'frazi','nial':'nial','sentri':'sentri'} as any)[spec.id]));
+      await page.waitForFunction(()=> (window.__B5__?.scene as any)?.ship?.appearanceReady);
+      const measured=await page.evaluate(()=>{
+        const s=window.__B5__!.scene as any,p=s.ship,r=s.raiders[0];
+        function dimensions(o:any){
+          const f=o.frame,c=document.createElement('canvas');c.width=f.cutWidth;c.height=f.cutHeight;
+          const ctx=c.getContext('2d')!;ctx.drawImage(f.source.image,f.cutX,f.cutY,f.cutWidth,f.cutHeight,0,0,c.width,c.height);
+          const data=ctx.getImageData(0,0,c.width,c.height).data;
+          let x0=c.width,x1=-1,y0=c.height,y1=-1;
+          for(let y=0;y<c.height;y++)for(let x=0;x<c.width;x++)if(data[4*(y*c.width+x)+3]>16){x0=Math.min(x0,x);x1=Math.max(x1,x);y0=Math.min(y0,y);y1=Math.max(y1,y);}
+          return {length:(x1-x0+1)*o.scaleX,span:(y1-y0+1)*o.scaleY,scale:o.scaleX,body:o.body.halfWidth,radius:o.body.radius};
+        }
+        p.body.updateFromGameObject();r.body.updateFromGameObject();
+        return {p:dimensions(p),r:dimensions(r),enemyLength:r.spec.lengthM,enemyId:r.spec.id};
+      });
+      const expected=target*spec.lengthM;
+      expect(Math.abs(measured.p.length/expected-1),spec.id+' player').toBeLessThan(.02);
+      expect(Math.abs(measured.r.length/(target*measured.enemyLength)-1),measured.enemyId+' enemy').toBeLessThan(.02);
+      expect(Math.abs(measured.p.body-measured.p.radius*measured.p.scale)).toBeLessThan(1.01);
+      if(spec.propulsion)expect(measured.p.length).toBeCloseTo(measured.r.length,0);
+      if(!fallback && spec.id==='aurora'){
+        // Simulate renderer failure after it was already live; the fallback
+        // must restore its own calibrated sprite/body rather than reuse .376.
+        const swapped=await page.evaluate(()=>{
+          const s=window.__B5__!.scene as any,p=s.ship;
+          p.meshRenderer.broken=true;p.applyRoll(0);p.body.updateFromGameObject();
+          return {scale:p.scaleX,key:p.texture.key,radius:p.body.radius,body:p.body.halfWidth};
+        });
+        expect(swapped.scale).toBeCloseTo(AURORA_SPEC.displayScale,5);
+        expect(swapped.key).not.toBe(AURORA_SPEC.asset.liveKey);
+        expect(Math.abs(swapped.body-swapped.radius*swapped.scale)).toBeLessThan(1.01);
+      }
+    }
+  }
 });

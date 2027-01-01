@@ -339,7 +339,7 @@ export class MainScene extends Phaser.Scene {
     this.physics.add.overlap(this.bullets, this.asteroids, this.onBulletHit, undefined, this);
     this.physics.add.overlap(this.bullets, this.raiders, this.onRaiderHit, undefined, this);
     this.physics.add.overlap(this.ship, this.raiders, this.onShipHit, (ship, r) =>
-      r instanceof Raider && ship instanceof Starfury && r.overlapsHull(ship.x, ship.y, 20), this);
+      r instanceof Raider && ship instanceof Starfury && r.overlapsHull(ship.x, ship.y, (ship.body as Phaser.Physics.Arcade.Body).halfWidth), this);
     this.physics.add.overlap(this.ship, this.raiderPulses, this.onRaiderPulseHit, (ship, p) =>
       ship instanceof Starfury && p instanceof RaiderPulse && ship.overlapsAppearance(p.x,p.y,5), this);
 
@@ -503,7 +503,7 @@ export class MainScene extends Phaser.Scene {
       this.shoot(time);
     }
 
-    if (!this.patrol) this.wrapAround(this.ship, SHIP_WRAP_MARGIN);
+    if (!this.patrol) this.wrapAround(this.ship, Math.max(SHIP_WRAP_MARGIN, (this.ship.body as Phaser.Physics.Arcade.Body).halfWidth));
     else this.starTiles.forEach((tile, i) => {
       tile.tilePositionX = this.cameras.main.scrollX * (i + 1) * 0.22;
       tile.tilePositionY = this.cameras.main.scrollY * (i + 1) * 0.22;
@@ -567,8 +567,9 @@ export class MainScene extends Phaser.Scene {
     const ivanova = this.ship.usesIvanovaSprite;
     const projectedAft = this.ship.aftBells3d;
     const projectedFore = this.ship.foreBells3d;
-    const aft = !this.ship.spec.skin && projectedAft?.length ? -projectedAft[0][0] : ivanova ? IVANOVA_AFT_NOZZLE : STARFURY_TAIL_OFFSET;
-    const fore = !this.ship.spec.skin && projectedFore?.length ? projectedFore[0][0] : ivanova ? IVANOVA_FORE_NOZZLE : STARFURY_RETRO_OFFSET;
+    const renderScale = this.ship.scaleX / this.ship.spec.displayScale;
+    const aft = !this.ship.spec.skin && projectedAft?.length ? -projectedAft[0][0] : (ivanova ? IVANOVA_AFT_NOZZLE : STARFURY_TAIL_OFFSET) * renderScale;
+    const fore = !this.ship.spec.skin && projectedFore?.length ? projectedFore[0][0] : (ivanova ? IVANOVA_FORE_NOZZLE : STARFURY_RETRO_OFFSET) * renderScale;
     const podMid = this.ship.spec.skin ? 0 : (fore-aft)/2;
     const flutter = 0.92 + 0.08 * Math.sin(time / 34);
     const angle = this.ship.angle;
@@ -757,8 +758,9 @@ export class MainScene extends Phaser.Scene {
     const sin = Math.sin(rad);
     const shipBody = this.ship.body as Phaser.Physics.Arcade.Body;
     // Lateral spread shrinks with the roll, like the engine pods.
-    const lateral = this.ship.spec.gunSpreadPx * Math.max(0.15, Math.abs(Math.cos(this.ship.rollAngle)));
-    const guns = this.ship.gunPositions ?? [[this.ship.spec.gunNosePx, -lateral], [this.ship.spec.gunNosePx, lateral]];
+    const renderScale = this.ship.scaleX / this.ship.spec.displayScale;
+    const lateral = this.ship.spec.gunSpreadPx * renderScale * Math.max(0.15, Math.abs(Math.cos(this.ship.rollAngle)));
+    const guns = this.ship.gunPositions ?? [[this.ship.spec.gunNosePx * renderScale, -lateral], [this.ship.spec.gunNosePx * renderScale, lateral]];
     if (this.ship.spec.weapon === 'beam') {
       const [gx, gy] = guns[this.nextBeamGun];
       this.nextBeamGun = (this.nextBeamGun + 1) % guns.length;
@@ -871,7 +873,7 @@ export class MainScene extends Phaser.Scene {
 
   private updateRaiders(time: number, delta: number): void {
     for (const raider of this.raiders) {
-      if (!this.patrol) this.wrapAround(raider, 100);
+      if (!this.patrol) this.wrapAround(raider, Math.max(100, (raider.body as Phaser.Physics.Arcade.Body).halfWidth));
       const pulse = raider.fly(time, delta, this.ship.x, this.ship.y);
       if (pulse instanceof Beam) this.resolveBeam(pulse, false);
       else if (pulse) this.raiderPulses.push(pulse);
